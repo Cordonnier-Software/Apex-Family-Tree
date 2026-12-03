@@ -46,8 +46,13 @@ export default function ResetPasswordPage() {
     e.preventDefault();
     setError('');
 
+    // Mirrors validatePassword on the server, as the sign-up page does.
     if (password.length < 8) {
       setError('Password must be at least 8 characters.');
+      return;
+    }
+    if (!/\d/.test(password)) {
+      setError('Password must contain at least one number.');
       return;
     }
     if (password !== confirmPassword) {
@@ -89,7 +94,7 @@ export default function ResetPasswordPage() {
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Minimum 8 characters"
+              placeholder="At least 8 characters, including a number"
               autoFocus
               minLength={8}
               required

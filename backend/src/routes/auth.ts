@@ -56,6 +56,122 @@ function announceRegistration(user: { email: string; display_name: string }) {
     .catch((error) => logger.warn(`Registration receipt to ${user.email} not sent`, error));
 }
 
+/* Each request can email someone, so it is limited like sign-up is. */
+const resetLimiter = rateLimit({
+  limit: 5,
+  windowMs: 15 * 60 * 1000,
+  message: 'Too many password reset attempts. Please wait 15 minutes and try again.',
+});
+
+const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
+const sqlTime = (ms: number) => new Date(ms).toISOString().replace('T', ' ').replace('Z', '');
+
+/**
+ * POST /api/auth/forgot-password
+ *
+ * Answers the same whether or not the address has an account, and does not
+ * wait for the email, so neither the reply nor how long it takes says who is
+ * registered. Only active accounts get a link: a pending request has no
+ * password worth recovering yet, and a suspended account stays shut.
+ */
+authRouter.post('/forgot-password', resetLimiter, (req, res) => {
+  const reply = () =>
+    res.json({ message: 'If an account with that email exists, a password reset link has been sent.' });
+  try {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+    const user = email ? userRepo.findByEmail(email) : undefined;
+    if (!user || user.status !== 'active') {
+      reply();
+      return;
+    }
+
+    const rawToken = generateRefreshToken();
+    const now = Date.now();
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    const id = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+
+    const db = getDatabase();
+    db.transaction(() => {
+      // Only the newest link works; asking again retires the earlier ones.
+      db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ? AND used_at IS NULL').run(user.id);
+      db.prepare(
+        'INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)',
+      ).run(id, user.id, hashToken(rawToken), sqlTime(now + RESET_TOKEN_TTL_MS), sqlTime(now));
+    })();
+
+    void emailService.sendPasswordReset(user.email, rawToken);
+    reply();
+  } catch (error) {
+    logger.error('Forgot-password request failed', error);
+    reply();
+  }
+});
+
+/**
+ * POST /api/auth/reset-password
+ *
+ * Spends the emailed token and sets the new password. Every session the
+ * account had is ended, as with an admin reset: whoever had the old password
+ * should not stay signed in on the strength of it.
+ */
+authRouter.post('/reset-password', resetLimiter, async (req, res) => {
+  try {
+    const { token, password } = req.body ?? {};
+    if (typeof token !== 'string' || !token.trim()) {
+      res.status(400).json({ error: 'This password reset link is invalid or has expired.' });
+      return;
+    }
+    const passwordError = validatePassword(password);
+    if (passwordError) {
+      res.status(400).json({ error: passwordError });
+      return;
+    }
+
+    const db = getDatabase();
+    const row = db
+      .prepare('SELECT id, user_id, expires_at, used_at FROM password_reset_tokens WHERE token_hash = ?')
+      .get(hashToken(token.trim())) as
+      | { id: string; user_id: string; expires_at: string; used_at: string | null }
+      | undefined;
+    const now = sqlTime(Date.now());
+    const user = row ? userRepo.findById(row.user_id) : undefined;
+    if (!row || row.used_at || row.expires_at <= now || !user || user.status !== 'active') {
+      res.status(400).json({ error: 'This password reset link is invalid or has expired.' });
+      return;
+    }
+
+    const passwordHash = await hashPassword(password as string);
+    const spent = db.transaction(() => {
+      // Conditional, so two submissions of one link cannot both succeed.
+      const used = db
+        .prepare('UPDATE password_reset_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL')
+        .run(now, row.id).changes;
+      if (used === 0) return false;
+      db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(passwordHash, now, user.id);
+      db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ? AND used_at IS NULL').run(user.id);
+      db.prepare('DELETE FROM refresh_tokens WHERE user_id = ?').run(user.id);
+      return true;
+    })();
+    if (!spent) {
+      res.status(400).json({ error: 'This password reset link is invalid or has expired.' });
+      return;
+    }
+
+    runWithContext({ userId: user.id, ipAddress: clientIp(req) }, () => {
+      recordChange('update', 'user', user.id, { password_reset: false }, { password_reset: true }, {
+        label: user.email,
+        via: 'reset_link',
+      });
+    });
+
+    res.json({ message: 'Password updated. You can sign in with it now.' });
+  } catch (error) {
+    logger.error('Password reset failed', error);
+    res.status(500).json({ error: 'Password reset failed' });
+  }
+});
+
 // GET /api/auth/registration — whether the sign-up page may offer "request an account"
 authRouter.get('/registration', (_req, res) => {
   res.json({ selfRegistration: selfRegistrationOpen() });

@@ -99,6 +99,24 @@ describe('sendInvite', () => {
   });
 });
 
+describe('sendPasswordReset', () => {
+  it('links to the reset page on the configured site address', async () => {
+    gmail();
+    setting('site_url', 'https://tree.example.test');
+    const sendMail = vi.fn().mockResolvedValue({});
+    expect(await createEmailService(logger, () => ({ sendMail })).sendPasswordReset('pat@example.test', 'abc')).toBe(true);
+    expect(sendMail.mock.calls[0][0].text).toContain('https://tree.example.test/reset-password?token=abc');
+  });
+
+  /* The request is anonymous: a forged Origin must never become the link. */
+  it('sends nothing when no site address is set, rather than guessing one', async () => {
+    gmail();
+    const sendMail = vi.fn();
+    expect(await createEmailService(logger, () => ({ sendMail })).sendPasswordReset('pat@example.test', 'abc')).toBe(false);
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+});
+
 describe('composeMessage', () => {
   it('escapes names in the HTML and keeps the subject to one line', () => {
     const mail = composeMessage('a@example.test', 'Hello <b>Eve</b>\r\nBcc: x@evil.test', ['<script>alert(1)</script>']);

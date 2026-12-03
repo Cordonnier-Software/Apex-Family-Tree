@@ -128,7 +128,12 @@ export interface EmailService {
   sendTest(to: string): Promise<void>;
   /** True if sent; false if email is not configured or the send failed. */
   sendInvite(to: string, inviteToken: string, invitedBy: string, message?: string, origin?: string | null): Promise<boolean>;
-  sendPasswordReset(to: string, resetToken: string, origin?: string | null): Promise<boolean>;
+  /**
+   * Links only to the configured Site address, never a request's own origin:
+   * a forgot-password request is anonymous, and a forged Origin would
+   * otherwise send the real owner a link that hands their token to someone else.
+   */
+  sendPasswordReset(to: string, resetToken: string): Promise<boolean>;
 }
 
 export function createEmailService(logger: Logger, makeTransport: TransportFactory = defaultTransport): EmailService {
@@ -172,14 +177,20 @@ export function createEmailService(logger: Logger, makeTransport: TransportFacto
       );
     },
 
-    async sendPasswordReset(to, resetToken, origin) {
-      const base = siteUrl(origin);
-      if (!base) return false;
+    async sendPasswordReset(to, resetToken) {
+      const base = siteUrl();
+      if (!base) {
+        logger.warn(`Password reset for ${to} not emailed: set Site address in Admin → Settings → SMTP`);
+        return false;
+      }
       return deliver(
         composeMessage(
           to,
           'Reset your password',
-          ['Someone asked to reset the password for this account. If it was not you, ignore this email.'],
+          [
+            'Someone asked to reset the password for this account. If it was not you, ignore this email; your password has not changed.',
+            'The link works once, within the next hour.',
+          ],
           { label: 'Choose a new password', url: `${base}/reset-password?token=${encodeURIComponent(resetToken)}` },
         ),
       );
