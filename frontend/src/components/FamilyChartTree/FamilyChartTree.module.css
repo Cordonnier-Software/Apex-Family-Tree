@@ -66,8 +66,33 @@
     center / 18px 18px no-repeat;
 }
 
+/*
+ * Hover path: family-chart adds .f3-path-to-main to the links and cards
+ * between the hovered card and the focus person, and styles them white --
+ * invisible on the light canvas. Same colour as the focus ring, lighter in
+ * weight, so the focus person still reads as the strongest thing on screen.
+ */
+.chart :global(path.link.f3-path-to-main) {
+  stroke: var(--color-tree-focus, #ea580c);
+  stroke-width: 4px;
+}
+
+.chart :global(path.link) {
+  transition:
+    stroke 0.2s ease-in-out,
+    stroke-width 0.2s ease-in-out;
+}
+
+/* The focus card keeps its own ring; it is on every path, so it would
+   otherwise trade that ring for this lighter one. */
+.chart :global(div.card:not(.card-main) .card-inner.f3-path-to-main) {
+  outline: 3px solid var(--color-tree-focus, #ea580c);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .chart :global(div.card.card-main .card-inner) {
+  .chart :global(div.card.card-main .card-inner),
+  .chart :global(path.link) {
     transition: none;
   }
 }

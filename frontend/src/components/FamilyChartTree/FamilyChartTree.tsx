@@ -132,7 +132,10 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
       ])
       .setCardDim({ w: 200, h: 70, text_x: 75, text_y: 15, img_w: 60, img_h: 60, img_x: 5, img_y: 5 })
       .setMiniTree(true)
-      .setStyle('imageRect');
+      .setStyle('imageRect')
+      // Hovering a card lights the cards and links between it and the focus
+      // person, a generation at a time; coloured in FamilyChartTree.module.css.
+      .setOnHoverPathToMain();
 
     // Single clicks go through the library's own hook, not a DOM listener.
     // family-chart's card listener re-renders every card synchronously, which

@@ -29,7 +29,8 @@ vi.mock('family-chart', () => ({
       'setTransitionTime', 'setCardXSpacing', 'setCardYSpacing', 'setAncestryDepth',
       'setProgenyDepth', 'setShowSiblingsOfMain', 'setSingleParentEmptyCard',
       'setOrientationHorizontal', 'setOrientationVertical', 'setCardHtml',
-      'setCardDisplay', 'setCardDim', 'setMiniTree', 'setStyle', 'setAfterUpdate',
+      'setCardDisplay', 'setCardDim', 'setMiniTree', 'setStyle', 'setOnHoverPathToMain',
+      'setAfterUpdate',
     ];
     for (const name of chainable) chart[name] = () => chart;
     chart.setOnCardClick = (fn: (e: MouseEvent, d: unknown) => void) => {
