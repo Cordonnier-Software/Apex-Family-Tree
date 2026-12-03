@@ -1,8 +1,8 @@
-import { render, fireEvent } from '@testing-library/react';
-import { beforeEach, describe, it, expect, vi } from 'vitest';
+import { act, render, fireEvent, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import React from 'react';
 import FamilyChartTree from './FamilyChartTree';
-import type { TreePerson } from '@/stores/canvasStore';
+import type { TreeFamily, TreePerson } from '@/stores/canvasStore';
 
 // The library draws its own DOM and needs layout, so it is stubbed. What is
 // under test is the event handling and how the chart is driven, not the chart.
@@ -19,6 +19,9 @@ const fc = vi.hoisted(() => ({
   updateMainId: vi.fn(),
   updateTree: vi.fn(),
   mainId: 'p1',
+  chart: null as null | Record<string, unknown>,
+  pathEnter: vi.fn(),
+  pathLeave: vi.fn(),
 }));
 
 vi.mock('family-chart', () => ({
@@ -29,10 +32,15 @@ vi.mock('family-chart', () => ({
       'setTransitionTime', 'setCardXSpacing', 'setCardYSpacing', 'setAncestryDepth',
       'setProgenyDepth', 'setShowSiblingsOfMain', 'setSingleParentEmptyCard',
       'setOrientationHorizontal', 'setOrientationVertical', 'setCardHtml',
-      'setCardDisplay', 'setCardDim', 'setMiniTree', 'setStyle', 'setOnHoverPathToMain',
-      'setAfterUpdate',
+      'setCardDisplay', 'setCardDim', 'setMiniTree', 'setStyle', 'setAfterUpdate',
     ];
     for (const name of chainable) chart[name] = () => chart;
+    // As in the library: the path highlight installs the card hover hooks.
+    chart.setOnHoverPathToMain = () => {
+      chart.onCardMouseenter = fc.pathEnter;
+      chart.onCardMouseleave = fc.pathLeave;
+      return chart;
+    };
     chart.setOnCardClick = (fn: (e: MouseEvent, d: unknown) => void) => {
       fc.onCardClick = fn;
       return chart;
@@ -47,6 +55,7 @@ vi.mock('family-chart', () => ({
     chart.updateMainId = (id: string) => { fc.updateMainId(id); fc.mainId = id; return chart; };
     chart.updateTree = (...args: unknown[]) => { fc.updateTree(...args); return chart; };
     chart.getMainDatum = () => ({ id: fc.mainId });
+    fc.chart = chart;
     return chart;
   },
 }));
@@ -238,5 +247,71 @@ describe('FamilyChartTree — updates the live chart instead of rebuilding it', 
       />,
     );
     expect(fc.createCount).toBe(2);
+  });
+});
+
+describe('FamilyChartTree — relationship popup on hover', () => {
+  const parentAndChild = {
+    persons: [{ ...person('p1'), sex: 'M' as const }, { ...person('p2'), sex: 'F' as const }],
+    families: [
+      { id: 'f', spouse1_id: 'p1', spouse2_id: null, children_ids: ['p2'], marriage_date: null },
+    ] as TreeFamily[],
+  };
+
+  /** Hovers a card the way family-chart does: its mouseenter hook, with the card as currentTarget. */
+  function hover(container: HTMLElement, id: string) {
+    const card = addCard(container, id).parentElement!;
+    const enter = fc.chart!.onCardMouseenter as (e: Event, d: unknown) => void;
+    enter({ currentTarget: card } as unknown as Event, { data: { id } });
+    return card;
+  }
+  function leave(card: Element, id: string) {
+    const out = fc.chart!.onCardMouseleave as (e: Event, d: unknown) => void;
+    out({ currentTarget: card } as unknown as Event, { data: { id } });
+  }
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('names the hovered person and how they relate to the focus person, after a pause', () => {
+    const { container } = renderTree(parentAndChild);
+    hover(container, 'p2');
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    act(() => vi.advanceTimersByTime(400));
+    const tip = screen.getByRole('tooltip');
+    expect(tip).toHaveTextContent('p2 Test');
+    expect(tip).toHaveTextContent("p1 Test's daughter");
+  });
+
+  it('closes when the pointer leaves the card', () => {
+    const { container } = renderTree(parentAndChild);
+    const card = hover(container, 'p2');
+    act(() => vi.advanceTimersByTime(400));
+    act(() => leave(card, 'p2'));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('never opens if the pointer leaves before the pause is up', () => {
+    const { container } = renderTree(parentAndChild);
+    const card = hover(container, 'p2');
+    act(() => leave(card, 'p2'));
+    act(() => vi.advanceTimersByTime(400));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('shows nothing for the focus person themself', () => {
+    const { container } = renderTree(parentAndChild);
+    hover(container, 'p1');
+    act(() => vi.advanceTimersByTime(400));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('keeps the path highlight running underneath', () => {
+    const { container } = renderTree(parentAndChild);
+    const card = hover(container, 'p2');
+    expect(fc.pathEnter).toHaveBeenCalledTimes(1);
+    leave(card, 'p2');
+    expect(fc.pathLeave).toHaveBeenCalledTimes(1);
   });
 });

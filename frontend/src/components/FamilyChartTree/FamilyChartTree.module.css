@@ -1,3 +1,9 @@
+.wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
 .chart {
   width: 100%;
   height: 100%;
@@ -94,5 +100,48 @@
   .chart :global(div.card.card-main .card-inner),
   .chart :global(path.link) {
     transition: none;
+  }
+}
+
+/* Relationship popup, shown after a short hover. Sits above the card, or
+   below it near the top edge. Never takes the pointer, so it cannot steal the
+   hover from the card underneath. */
+.relationship {
+  position: absolute;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 280px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border-left: 4px solid var(--color-tree-focus, #ea580c);
+  background: var(--color-surface, #fff);
+  color: var(--color-text-primary, #1f2937);
+  box-shadow: var(--shadow-lg, 0 10px 15px -3px rgba(0, 0, 0, 0.2));
+  font-size: 13px;
+  line-height: 1.35;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 12px));
+  animation: relationship-in 0.15s ease-out;
+}
+
+.relationshipBelow {
+  transform: translate(-50%, 12px);
+}
+
+.relationshipName {
+  font-weight: 600;
+}
+
+@keyframes relationship-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .relationship {
+    animation: none;
   }
 }

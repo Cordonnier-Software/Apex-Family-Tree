@@ -1,9 +1,11 @@
-import React, { useEffect, useImperativeHandle, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { createChart, handlers } from 'family-chart';
 import type { Datum, TreeDatum } from 'family-chart';
 import 'family-chart/styles/family-chart.css';
 import type { TreeFamily, TreePerson } from '@/stores/canvasStore';
 import { toFamilyChartData } from '@/utils/familyChartAdapter';
+import { getPersonDisplayName } from '@/utils/entityDisplay';
+import { buildKinshipGraph, describeRelationship, relationshipPhrase } from '@/utils/kinship';
 import styles from './FamilyChartTree.module.css';
 
 export type FamilyChartOrientation = 'vertical' | 'horizontal';
@@ -56,6 +58,19 @@ function personIdFromNode(target: EventTarget | null, known: Set<string>): strin
   return typeof id === 'string' && known.has(id) ? id : null;
 }
 
+/** How long a card must be hovered before its relationship pops up, so
+ * sweeping the pointer across the tree does not flash a popup on each card. */
+const RELATIONSHIP_DELAY_MS = 350;
+
+interface HoverPopup {
+  personId: string;
+  /** Centre of the card, in the wrapper's coordinates. */
+  x: number;
+  /** Card's top edge (or bottom edge when `below`), in the wrapper's coordinates. */
+  y: number;
+  below: boolean;
+}
+
 /**
  * Renders the family tree with family-chart. The chart is centred on one
  * "main" person; clicking another card re-centres on that person.
@@ -73,6 +88,7 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
   onPersonOpen,
   onPersonSelect,
 }, ref) => {
+  const wrapRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<ReturnType<typeof createChart> | null>(null);
   const changeRef = useRef(onMainChange);
@@ -92,6 +108,35 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
   const latestRef = useRef({ data, known, mainPersonId });
   latestRef.current = { data, known, mainPersonId };
   const drawnRef = useRef<{ data: typeof data; mainPersonId: string | null }>({ data, mainPersonId });
+
+  // Relationship popup for the hovered card. Its position is taken once, when
+  // it opens; anything that moves the cards (a click, pan, zoom) closes it.
+  const kinship = useMemo(() => buildKinshipGraph(persons, families), [persons, families]);
+  const [popup, setPopup] = useState<HoverPopup | null>(null);
+  const popupTimer = useRef<ReturnType<typeof setTimeout>>();
+  const hidePopup = useCallback(() => {
+    clearTimeout(popupTimer.current);
+    setPopup(null);
+  }, []);
+  const showPopupSoon = useCallback((cardEl: Element, personId: string) => {
+    clearTimeout(popupTimer.current);
+    popupTimer.current = setTimeout(() => {
+      const wrap = wrapRef.current;
+      if (!wrap || !cardEl.isConnected) return;
+      const card = cardEl.getBoundingClientRect();
+      const box = wrap.getBoundingClientRect();
+      // Below the card when there is no room above it for the popup.
+      const below = card.top - box.top < 72;
+      setPopup({
+        personId,
+        x: card.left + card.width / 2 - box.left,
+        y: below ? card.bottom - box.top : card.top - box.top,
+        below,
+      });
+    }, RELATIONSHIP_DELAY_MS);
+  }, []);
+  useEffect(() => () => clearTimeout(popupTimer.current), []);
+  useEffect(hidePopup, [data, mainPersonId, hidePopup]);
 
   useImperativeHandle(ref, () => ({
     zoomIn: () => {
@@ -137,11 +182,28 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
       // person, a generation at a time; coloured in FamilyChartTree.module.css.
       .setOnHoverPathToMain();
 
+    // The path highlight owns the library's card hover hooks; wrap them so the
+    // same hover also opens the relationship popup. family-chart reads these
+    // properties on every render, so replacing them here sticks.
+    const enterPath = card.onCardMouseenter;
+    const leavePath = card.onCardMouseleave;
+    card.onCardMouseenter = (e: Event, d: TreeDatum) => {
+      enterPath?.(e, d);
+      if (e.currentTarget instanceof Element && latestRef.current.known.has(d.data.id)) {
+        showPopupSoon(e.currentTarget, d.data.id);
+      }
+    };
+    card.onCardMouseleave = (e: Event, d: TreeDatum) => {
+      leavePath?.(e, d);
+      hidePopup();
+    };
+
     // Single clicks go through the library's own hook, not a DOM listener.
     // family-chart's card listener re-renders every card synchronously, which
     // detaches the clicked element before a click could bubble to the
     // container -- a delegated listener there never saw who was clicked (#90).
     card.setOnCardClick((e: MouseEvent, d: TreeDatum) => {
+      hidePopup();
       card.onCardClickDefault(e, d); // keep the library's re-centre
       const id = d.data.id;
       if (latestRef.current.known.has(id)) handlersRef.current.onPersonSelect?.(id);
@@ -160,7 +222,7 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
       chartRef.current = null;
       el.innerHTML = '';
     };
-  }, [canDraw, orientation, ancestryDepth, progenyDepth]);
+  }, [canDraw, orientation, ancestryDepth, progenyDepth, showPopupSoon, hidePopup]);
 
   // New people (a re-rooted fetch) or a new main person (a click, Home, a
   // search) update the chart in place. After a click the library is already
@@ -201,13 +263,44 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
 
     el.addEventListener('contextmenu', handleContextMenu);
     el.addEventListener('dblclick', handleDoubleClick);
+    // Panning and zooming move the cards out from under an open popup.
+    el.addEventListener('wheel', hidePopup, { passive: true });
+    el.addEventListener('pointerdown', hidePopup);
     return () => {
       el.removeEventListener('contextmenu', handleContextMenu);
       el.removeEventListener('dblclick', handleDoubleClick);
+      el.removeEventListener('wheel', hidePopup);
+      el.removeEventListener('pointerdown', hidePopup);
     };
-  }, []);
+  }, [hidePopup]);
 
-  return <div ref={containerRef} className={`f3 ${styles.chart}`} />;
+  const popupText = useMemo(() => {
+    if (!popup || !mainPersonId) return null;
+    const rel = describeRelationship(kinship, mainPersonId, popup.personId);
+    const person = persons.find((p) => p.id === popup.personId);
+    const focus = persons.find((p) => p.id === mainPersonId);
+    if (!rel || !person || !focus) return null;
+    return {
+      name: getPersonDisplayName(person),
+      relationship: relationshipPhrase(rel, getPersonDisplayName(focus)),
+    };
+  }, [popup, mainPersonId, kinship, persons]);
+
+  return (
+    <div ref={wrapRef} className={styles.wrap}>
+      <div ref={containerRef} className={`f3 ${styles.chart}`} />
+      {popup && popupText && (
+        <div
+          role="tooltip"
+          className={`${styles.relationship} ${popup.below ? styles.relationshipBelow : ''}`}
+          style={{ left: popup.x, top: popup.y }}
+        >
+          <span className={styles.relationshipName}>{popupText.name}</span>
+          <span>{popupText.relationship}</span>
+        </div>
+      )}
+    </div>
+  );
 });
 
 FamilyChartTree.displayName = 'FamilyChartTree';
