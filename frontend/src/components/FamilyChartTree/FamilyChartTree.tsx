@@ -1,9 +1,11 @@
-import React, { useEffect, useImperativeHandle, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { createChart, handlers } from 'family-chart';
-import type { Datum } from 'family-chart';
+import type { Datum, TreeDatum } from 'family-chart';
 import 'family-chart/styles/family-chart.css';
 import type { TreeFamily, TreePerson } from '@/stores/canvasStore';
 import { toFamilyChartData } from '@/utils/familyChartAdapter';
+import { getPersonDisplayName } from '@/utils/entityDisplay';
+import { buildKinshipGraph, describeRelationship, relationshipPhrase } from '@/utils/kinship';
 import styles from './FamilyChartTree.module.css';
 
 export type FamilyChartOrientation = 'vertical' | 'horizontal';
@@ -31,7 +33,7 @@ interface FamilyChartTreeProps {
   /**
    * Single click on a person's card. family-chart already re-centres the
    * chart on that person; this fires alongside, so a host page can also
-   * select them and open a detail panel.
+   * select them, open a detail panel and re-root its fetch.
    */
   onPersonSelect?: (personId: string) => void;
 }
@@ -56,9 +58,22 @@ function personIdFromNode(target: EventTarget | null, known: Set<string>): strin
   return typeof id === 'string' && known.has(id) ? id : null;
 }
 
+/** How long a card must be hovered before its relationship pops up, so
+ * sweeping the pointer across the tree does not flash a popup on each card. */
+const RELATIONSHIP_DELAY_MS = 350;
+
+interface HoverPopup {
+  personId: string;
+  /** Centre of the card, in the wrapper's coordinates. */
+  x: number;
+  /** Card's top edge (or bottom edge when `below`), in the wrapper's coordinates. */
+  y: number;
+  below: boolean;
+}
+
 /**
- * Prototype: renders the family tree with family-chart. The chart is centred
- * on one "main" person; clicking another card re-centres on that person.
+ * Renders the family tree with family-chart. The chart is centred on one
+ * "main" person; clicking another card re-centres on that person.
  * Pan/zoom and card rendering are handled by the library (HTML cards).
  */
 const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeProps>(({
@@ -73,7 +88,9 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
   onPersonOpen,
   onPersonSelect,
 }, ref) => {
+  const wrapRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<ReturnType<typeof createChart> | null>(null);
   const changeRef = useRef(onMainChange);
   changeRef.current = onMainChange;
   // Held in a ref so the delegated listeners below can be attached once, for
@@ -82,6 +99,44 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
   handlersRef.current = { onPersonContextMenu, onPersonOpen, onPersonSelect };
 
   const data = useMemo(() => toFamilyChartData(persons, families), [persons, families]);
+  const known = useMemo(() => new Set(data.map((d) => d.id)), [data]);
+  const canDraw = !!mainPersonId && known.has(mainPersonId);
+
+  // What the chart was last drawn with. The build effect reads these instead
+  // of depending on them, and the update effect compares against them, so a
+  // new main person or new data moves the live chart rather than rebuilding it.
+  const latestRef = useRef({ data, known, mainPersonId });
+  latestRef.current = { data, known, mainPersonId };
+  const drawnRef = useRef<{ data: typeof data; mainPersonId: string | null }>({ data, mainPersonId });
+
+  // Relationship popup for the hovered card. Its position is taken once, when
+  // it opens; anything that moves the cards (a click, pan, zoom) closes it.
+  const kinship = useMemo(() => buildKinshipGraph(persons, families), [persons, families]);
+  const [popup, setPopup] = useState<HoverPopup | null>(null);
+  const popupTimer = useRef<ReturnType<typeof setTimeout>>();
+  const hidePopup = useCallback(() => {
+    clearTimeout(popupTimer.current);
+    setPopup(null);
+  }, []);
+  const showPopupSoon = useCallback((cardEl: Element, personId: string) => {
+    clearTimeout(popupTimer.current);
+    popupTimer.current = setTimeout(() => {
+      const wrap = wrapRef.current;
+      if (!wrap || !cardEl.isConnected) return;
+      const card = cardEl.getBoundingClientRect();
+      const box = wrap.getBoundingClientRect();
+      // Below the card when there is no room above it for the popup.
+      const below = card.top - box.top < 72;
+      setPopup({
+        personId,
+        x: card.left + card.width / 2 - box.left,
+        y: below ? card.bottom - box.top : card.top - box.top,
+        below,
+      });
+    }, RELATIONSHIP_DELAY_MS);
+  }, []);
+  useEffect(() => () => clearTimeout(popupTimer.current), []);
+  useEffect(hidePopup, [data, mainPersonId, hidePopup]);
 
   useImperativeHandle(ref, () => ({
     zoomIn: () => {
@@ -94,11 +149,15 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
     },
   }), []);
 
+  // Builds the chart. Only layout settings rebuild it; people and the main
+  // person are pushed into the live chart by the effect below, so a click
+  // animates to its new centre instead of the canvas blanking and redrawing.
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || !mainPersonId || !data.some((d) => d.id === mainPersonId)) return;
+    const { data: initialData, mainPersonId: initialMain } = latestRef.current;
+    if (!el || !canDraw || !initialMain) return;
 
-    const chart = createChart(el, data)
+    const chart = createChart(el, initialData)
       .setTransitionTime(400)
       .setCardXSpacing(250)
       .setCardYSpacing(150)
@@ -110,7 +169,7 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
     if (orientation === 'horizontal') chart.setOrientationHorizontal();
     else chart.setOrientationVertical();
 
-    chart
+    const card = chart
       .setCardHtml()
       .setCardDisplay([
         (d: Datum) => `${d.data['first name'] ?? ''} ${d.data['last name'] ?? ''}`.trim(),
@@ -118,60 +177,130 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
       ])
       .setCardDim({ w: 200, h: 70, text_x: 75, text_y: 15, img_w: 60, img_h: 60, img_x: 5, img_y: 5 })
       .setMiniTree(true)
-      .setStyle('imageRect');
+      .setStyle('imageRect')
+      // Hovering a card lights the cards and links between it and the focus
+      // person, a generation at a time; coloured in FamilyChartTree.module.css.
+      .setOnHoverPathToMain();
+
+    // The path highlight owns the library's card hover hooks; wrap them so the
+    // same hover also opens the relationship popup. family-chart reads these
+    // properties on every render, so replacing them here sticks.
+    const enterPath = card.onCardMouseenter;
+    const leavePath = card.onCardMouseleave;
+    card.onCardMouseenter = (e: Event, d: TreeDatum) => {
+      enterPath?.(e, d);
+      if (e.currentTarget instanceof Element && latestRef.current.known.has(d.data.id)) {
+        showPopupSoon(e.currentTarget, d.data.id);
+      }
+    };
+    card.onCardMouseleave = (e: Event, d: TreeDatum) => {
+      leavePath?.(e, d);
+      hidePopup();
+    };
+
+    // Single clicks go through the library's own hook, not a DOM listener.
+    // family-chart's card listener re-renders every card synchronously, which
+    // detaches the clicked element before a click could bubble to the
+    // container -- a delegated listener there never saw who was clicked (#90).
+    card.setOnCardClick((e: MouseEvent, d: TreeDatum) => {
+      hidePopup();
+      card.onCardClickDefault(e, d); // keep the library's re-centre
+      const id = d.data.id;
+      if (latestRef.current.known.has(id)) handlersRef.current.onPersonSelect?.(id);
+    });
 
     chart.setAfterUpdate(() => {
       changeRef.current?.(chart.getMainDatum().id);
     });
 
-    chart.updateMainId(mainPersonId);
+    chart.updateMainId(initialMain);
     chart.updateTree({ initial: true });
+    chartRef.current = chart;
+    drawnRef.current = { data: initialData, mainPersonId: initialMain };
 
     return () => {
+      chartRef.current = null;
       el.innerHTML = '';
     };
-  }, [data, mainPersonId, orientation, ancestryDepth, progenyDepth]);
+  }, [canDraw, orientation, ancestryDepth, progenyDepth, showPopupSoon, hidePopup]);
+
+  // New people (a re-rooted fetch) or a new main person (a click, Home, a
+  // search) update the chart in place. After a click the library is already
+  // centred on that person, so only the data half usually has work to do.
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || !canDraw || !mainPersonId) return;
+    const drawn = drawnRef.current;
+    if (drawn.data === data && drawn.mainPersonId === mainPersonId) return;
+
+    if (drawn.data !== data) chart.updateData(data);
+    if (chart.getMainDatum().id !== mainPersonId) chart.updateMainId(mainPersonId);
+    chart.updateTree({});
+    drawnRef.current = { data, mainPersonId };
+  }, [data, mainPersonId, canDraw]);
 
   // Delegated on the container, which survives the chart being rebuilt — the
   // chart effect clears the container's children but not the container itself.
+  // Neither event makes the library re-render first, so the target is still
+  // attached when it bubbles here (unlike a single click; see above).
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const known = new Set(data.map((d) => d.id));
 
     const handleContextMenu = (event: MouseEvent) => {
-      const id = personIdFromNode(event.target, known);
+      const id = personIdFromNode(event.target, latestRef.current.known);
       if (!id) return;
       event.preventDefault();
       handlersRef.current.onPersonContextMenu?.(id, event.clientX, event.clientY);
     };
 
     const handleDoubleClick = (event: MouseEvent) => {
-      const id = personIdFromNode(event.target, known);
+      const id = personIdFromNode(event.target, latestRef.current.known);
       if (!id) return;
       event.preventDefault();
       handlersRef.current.onPersonOpen?.(id);
     };
 
-    const handleClick = (event: MouseEvent) => {
-      const id = personIdFromNode(event.target, known);
-      if (!id) return;
-      // Deliberately does not preventDefault: family-chart's own handler must
-      // still run and re-centre the chart. This only adds selection.
-      handlersRef.current.onPersonSelect?.(id);
-    };
-
-    el.addEventListener('click', handleClick);
     el.addEventListener('contextmenu', handleContextMenu);
     el.addEventListener('dblclick', handleDoubleClick);
+    // Panning and zooming move the cards out from under an open popup.
+    el.addEventListener('wheel', hidePopup, { passive: true });
+    el.addEventListener('pointerdown', hidePopup);
     return () => {
-      el.removeEventListener('click', handleClick);
       el.removeEventListener('contextmenu', handleContextMenu);
       el.removeEventListener('dblclick', handleDoubleClick);
+      el.removeEventListener('wheel', hidePopup);
+      el.removeEventListener('pointerdown', hidePopup);
     };
-  }, [data]);
+  }, [hidePopup]);
 
-  return <div ref={containerRef} className={`f3 ${styles.chart}`} />;
+  const popupText = useMemo(() => {
+    if (!popup || !mainPersonId) return null;
+    const rel = describeRelationship(kinship, mainPersonId, popup.personId);
+    const person = persons.find((p) => p.id === popup.personId);
+    const focus = persons.find((p) => p.id === mainPersonId);
+    if (!rel || !person || !focus) return null;
+    return {
+      name: getPersonDisplayName(person),
+      relationship: relationshipPhrase(rel, getPersonDisplayName(focus)),
+    };
+  }, [popup, mainPersonId, kinship, persons]);
+
+  return (
+    <div ref={wrapRef} className={styles.wrap}>
+      <div ref={containerRef} className={`f3 ${styles.chart}`} />
+      {popup && popupText && (
+        <div
+          role="tooltip"
+          className={`${styles.relationship} ${popup.below ? styles.relationshipBelow : ''}`}
+          style={{ left: popup.x, top: popup.y }}
+        >
+          <span className={styles.relationshipName}>{popupText.name}</span>
+          <span>{popupText.relationship}</span>
+        </div>
+      )}
+    </div>
+  );
 });
 
 FamilyChartTree.displayName = 'FamilyChartTree';
