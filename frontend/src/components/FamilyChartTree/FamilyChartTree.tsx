@@ -1,6 +1,6 @@
 import React, { useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import { createChart, handlers } from 'family-chart';
-import type { Datum } from 'family-chart';
+import type { Datum, TreeDatum } from 'family-chart';
 import 'family-chart/styles/family-chart.css';
 import type { TreeFamily, TreePerson } from '@/stores/canvasStore';
 import { toFamilyChartData } from '@/utils/familyChartAdapter';
@@ -31,7 +31,7 @@ interface FamilyChartTreeProps {
   /**
    * Single click on a person's card. family-chart already re-centres the
    * chart on that person; this fires alongside, so a host page can also
-   * select them and open a detail panel.
+   * select them, open a detail panel and re-root its fetch.
    */
   onPersonSelect?: (personId: string) => void;
 }
@@ -57,8 +57,8 @@ function personIdFromNode(target: EventTarget | null, known: Set<string>): strin
 }
 
 /**
- * Prototype: renders the family tree with family-chart. The chart is centred
- * on one "main" person; clicking another card re-centres on that person.
+ * Renders the family tree with family-chart. The chart is centred on one
+ * "main" person; clicking another card re-centres on that person.
  * Pan/zoom and card rendering are handled by the library (HTML cards).
  */
 const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeProps>(({
@@ -74,6 +74,7 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
   onPersonSelect,
 }, ref) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<ReturnType<typeof createChart> | null>(null);
   const changeRef = useRef(onMainChange);
   changeRef.current = onMainChange;
   // Held in a ref so the delegated listeners below can be attached once, for
@@ -82,6 +83,15 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
   handlersRef.current = { onPersonContextMenu, onPersonOpen, onPersonSelect };
 
   const data = useMemo(() => toFamilyChartData(persons, families), [persons, families]);
+  const known = useMemo(() => new Set(data.map((d) => d.id)), [data]);
+  const canDraw = !!mainPersonId && known.has(mainPersonId);
+
+  // What the chart was last drawn with. The build effect reads these instead
+  // of depending on them, and the update effect compares against them, so a
+  // new main person or new data moves the live chart rather than rebuilding it.
+  const latestRef = useRef({ data, known, mainPersonId });
+  latestRef.current = { data, known, mainPersonId };
+  const drawnRef = useRef<{ data: typeof data; mainPersonId: string | null }>({ data, mainPersonId });
 
   useImperativeHandle(ref, () => ({
     zoomIn: () => {
@@ -94,11 +104,15 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
     },
   }), []);
 
+  // Builds the chart. Only layout settings rebuild it; people and the main
+  // person are pushed into the live chart by the effect below, so a click
+  // animates to its new centre instead of the canvas blanking and redrawing.
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || !mainPersonId || !data.some((d) => d.id === mainPersonId)) return;
+    const { data: initialData, mainPersonId: initialMain } = latestRef.current;
+    if (!el || !canDraw || !initialMain) return;
 
-    const chart = createChart(el, data)
+    const chart = createChart(el, initialData)
       .setTransitionTime(400)
       .setCardXSpacing(250)
       .setCardYSpacing(150)
@@ -110,7 +124,7 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
     if (orientation === 'horizontal') chart.setOrientationHorizontal();
     else chart.setOrientationVertical();
 
-    chart
+    const card = chart
       .setCardHtml()
       .setCardDisplay([
         (d: Datum) => `${d.data['first name'] ?? ''} ${d.data['last name'] ?? ''}`.trim(),
@@ -120,56 +134,75 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
       .setMiniTree(true)
       .setStyle('imageRect');
 
+    // Single clicks go through the library's own hook, not a DOM listener.
+    // family-chart's card listener re-renders every card synchronously, which
+    // detaches the clicked element before a click could bubble to the
+    // container -- a delegated listener there never saw who was clicked (#90).
+    card.setOnCardClick((e: MouseEvent, d: TreeDatum) => {
+      card.onCardClickDefault(e, d); // keep the library's re-centre
+      const id = d.data.id;
+      if (latestRef.current.known.has(id)) handlersRef.current.onPersonSelect?.(id);
+    });
+
     chart.setAfterUpdate(() => {
       changeRef.current?.(chart.getMainDatum().id);
     });
 
-    chart.updateMainId(mainPersonId);
+    chart.updateMainId(initialMain);
     chart.updateTree({ initial: true });
+    chartRef.current = chart;
+    drawnRef.current = { data: initialData, mainPersonId: initialMain };
 
     return () => {
+      chartRef.current = null;
       el.innerHTML = '';
     };
-  }, [data, mainPersonId, orientation, ancestryDepth, progenyDepth]);
+  }, [canDraw, orientation, ancestryDepth, progenyDepth]);
+
+  // New people (a re-rooted fetch) or a new main person (a click, Home, a
+  // search) update the chart in place. After a click the library is already
+  // centred on that person, so only the data half usually has work to do.
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || !canDraw || !mainPersonId) return;
+    const drawn = drawnRef.current;
+    if (drawn.data === data && drawn.mainPersonId === mainPersonId) return;
+
+    if (drawn.data !== data) chart.updateData(data);
+    if (chart.getMainDatum().id !== mainPersonId) chart.updateMainId(mainPersonId);
+    chart.updateTree({});
+    drawnRef.current = { data, mainPersonId };
+  }, [data, mainPersonId, canDraw]);
 
   // Delegated on the container, which survives the chart being rebuilt — the
   // chart effect clears the container's children but not the container itself.
+  // Neither event makes the library re-render first, so the target is still
+  // attached when it bubbles here (unlike a single click; see above).
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const known = new Set(data.map((d) => d.id));
 
     const handleContextMenu = (event: MouseEvent) => {
-      const id = personIdFromNode(event.target, known);
+      const id = personIdFromNode(event.target, latestRef.current.known);
       if (!id) return;
       event.preventDefault();
       handlersRef.current.onPersonContextMenu?.(id, event.clientX, event.clientY);
     };
 
     const handleDoubleClick = (event: MouseEvent) => {
-      const id = personIdFromNode(event.target, known);
+      const id = personIdFromNode(event.target, latestRef.current.known);
       if (!id) return;
       event.preventDefault();
       handlersRef.current.onPersonOpen?.(id);
     };
 
-    const handleClick = (event: MouseEvent) => {
-      const id = personIdFromNode(event.target, known);
-      if (!id) return;
-      // Deliberately does not preventDefault: family-chart's own handler must
-      // still run and re-centre the chart. This only adds selection.
-      handlersRef.current.onPersonSelect?.(id);
-    };
-
-    el.addEventListener('click', handleClick);
     el.addEventListener('contextmenu', handleContextMenu);
     el.addEventListener('dblclick', handleDoubleClick);
     return () => {
-      el.removeEventListener('click', handleClick);
       el.removeEventListener('contextmenu', handleContextMenu);
       el.removeEventListener('dblclick', handleDoubleClick);
     };
-  }, [data]);
+  }, []);
 
   return <div ref={containerRef} className={`f3 ${styles.chart}`} />;
 });
