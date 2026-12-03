@@ -57,6 +57,12 @@
   --color-confidence-unknown: #d6d3d1;
   --color-confidence-ink: var(--color-gray-900);
 
+  /* Colors — Tree focus person. Drawn as a ring outside a gap of the canvas
+     colour, so it only has to stand off the canvas, not off every card fill
+     (no one hue clears the blue, pink and grey cards alike). 3.6:1 on white. */
+  --color-tree-focus: #ea580c;
+  --color-tree-focus-ink: #ffffff;
+
   /* Colors — Background */
   --color-bg-primary: #ffffff;
   --color-bg-secondary: var(--color-gray-50);
@@ -193,6 +199,11 @@
      being the lightest dark thing on the page. */
   --color-topbar-bg: #0c1f22;
   --color-topbar-muted: #9ab8b4;
+
+  /* Tree focus person: amber reads brighter than orange on the dark canvas
+     (10.8:1 on --color-bg-primary), and takes dark ink. */
+  --color-tree-focus: #fbbf24;
+  --color-tree-focus-ink: #111827;
 
   /* Pinned against the inversion: the confidence fills stay as they are, so
      their ink has to stay dark to remain legible on them. */

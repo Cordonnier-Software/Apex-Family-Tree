@@ -19,3 +19,55 @@
 .chart :global(.card-label) {
   color: #fff;
 }
+
+/*
+ * The focus ("main") person. family-chart marks the card with .card-main and
+ * gives it a light grey outline -- 1.4:1 on the light canvas, so it all but
+ * vanished there. Replaced with three cues, so no single one has to carry it:
+ *
+ *   - a two-tone ring: a gap of canvas colour, then the focus colour, so the
+ *     ring contrasts with the canvas whatever the card's own fill is;
+ *   - a soft glow in the same colour, visible when zoomed far out;
+ *   - a crosshair badge on the corner, which does not depend on colour at all.
+ */
+.chart :global(div.card.card-main .card-inner) {
+  outline: none;
+  box-shadow:
+    0 0 0 3px var(--color-bg-primary, #fff),
+    0 0 0 7px var(--color-tree-focus, #ea580c),
+    0 0 22px 8px color-mix(in srgb, var(--color-tree-focus, #ea580c) 45%, transparent);
+  transition: box-shadow 0.3s ease-in-out;
+}
+
+/* Badge disc and its crosshair are two layers so each takes its own colour
+   from the tokens; the icon is a mask, filled with the ink colour. */
+.chart :global(div.card.card-main)::before,
+.chart :global(div.card.card-main)::after {
+  content: '';
+  position: absolute;
+  top: -14px;
+  left: -14px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.chart :global(div.card.card-main)::before {
+  background: var(--color-tree-focus, #ea580c);
+  box-shadow: 0 0 0 3px var(--color-bg-primary, #fff);
+}
+
+.chart :global(div.card.card-main)::after {
+  background: var(--color-tree-focus-ink, #fff);
+  /* Crosshair (Lucide "locate-fixed", ISC licence). */
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'%3E%3Cline x1='2' x2='5' y1='12' y2='12'/%3E%3Cline x1='19' x2='22' y1='12' y2='12'/%3E%3Cline x1='12' x2='12' y1='2' y2='5'/%3E%3Cline x1='12' x2='12' y1='19' y2='22'/%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3Ccircle cx='12' cy='12' r='2.5' fill='black'/%3E%3C/svg%3E")
+    center / 18px 18px no-repeat;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chart :global(div.card.card-main .card-inner) {
+    transition: none;
+  }
+}
