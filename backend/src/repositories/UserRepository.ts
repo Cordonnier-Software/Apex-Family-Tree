@@ -16,12 +16,18 @@ export class UserRepository extends BaseRepository {
     ).all() as SafeUser[];
   }
 
-  create(data: { email: string; display_name: string; password_hash: string; role?: User['role'] }): User {
+  create(data: {
+    email: string;
+    display_name: string;
+    password_hash: string;
+    role?: User['role'];
+    status?: User['status'];
+  }): User {
     const id = this.generateId();
     const now = this.now();
     this.db.prepare(
-      'INSERT INTO users (id, email, display_name, password_hash, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).run(id, data.email, data.display_name, data.password_hash, data.role || 'viewer', now, now);
+      'INSERT INTO users (id, email, display_name, password_hash, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(id, data.email, data.display_name, data.password_hash, data.role || 'viewer', data.status || 'active', now, now);
     return this.findById(id)!;
   }
 

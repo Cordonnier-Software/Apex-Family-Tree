@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.js';
 import styles from './LoginPage.module.css';
@@ -12,6 +12,15 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  // #88: whether to offer "request an account" rather than only an invite code.
+  const [requestsOpen, setRequestsOpen] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/auth/registration')
+      .then((res) => (res.ok ? res.json() : { selfRegistration: false }))
+      .then((data: { selfRegistration?: boolean }) => setRequestsOpen(Boolean(data.selfRegistration)))
+      .catch(() => setRequestsOpen(false));
+  }, []);
 
   if (isLoading) return null;
   if (needsSetup) return <Navigate to="/setup" replace />;
@@ -86,7 +95,7 @@ export default function LoginPage() {
           <Link to="/forgot-password">Forgot password?</Link>
           {/* Without a code this goes nowhere, but someone holding one needs a
               way in that is not a link an admin has to send them. */}
-          <Link to="/signup">Have an invite code?</Link>
+          <Link to="/signup">{requestsOpen ? 'Need an account? Request one' : 'Have an invite code?'}</Link>
         </div>
       </div>
     </div>

@@ -13,7 +13,8 @@ interface AuthContextType {
   isAuthenticated: boolean;
   needsSetup: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (input: { code?: string; token?: string; email: string; display_name: string; password: string }) => Promise<void>;
+  /** Resolves pending: true for an account request (#88), which signs nobody in. */
+  register: (input: { code?: string; token?: string; email: string; display_name: string; password: string }) => Promise<{ pending: boolean }>;
   logout: () => Promise<void>;
   setup: (data: { email: string; display_name: string; password: string }) => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -199,12 +200,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: JSON.stringify(input),
     });
 
-    const data = await res.json() as { user?: User; error?: string };
+    const data = await res.json() as { user?: User; pending?: boolean; error?: string };
     if (!res.ok) throw new Error(data.error || 'Registration failed');
+
+    // A request without an invite waits for an admin; there is no session yet.
+    if (data.pending) return { pending: true };
 
     writeLastRefresh(Date.now());
     setUser(data.user!);
     setNeedsSetup(false);
+    return { pending: false };
   }, []);
 
   const logout = useCallback(async () => {
