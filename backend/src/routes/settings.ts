@@ -2,18 +2,41 @@ import { Router } from 'express';
 import { requireRole } from '../middleware/auth.js';
 import { SettingsRepository } from '../repositories/SettingsRepository.js';
 import { encrypt } from '../services/encryption.js';
+import { createEmailService, EmailNotConfiguredError } from '../services/email.js';
 import { createLogger } from '../services/logger.js';
 import type { AppSetting } from '../types/db.js';
 
 export const settingsRouter = Router();
 const settingsRepo = new SettingsRepository();
 const logger = createLogger();
+const emailService = createEmailService(logger);
 
 // All settings routes require admin role
 settingsRouter.use(requireRole('admin'));
 
 // Sensitive keys that should be encrypted
 const ENCRYPTED_KEYS = new Set(['smtp_pass', 'llm_api_key']);
+
+/**
+ * POST /api/v1/admin/settings/smtp/test — send a test message to the signed-in
+ * admin, using the settings as saved. The SMTP server's own error is passed
+ * back, because "535 Username and Password not accepted" is the whole answer
+ * when an app password is wrong; it carries no secret.
+ */
+settingsRouter.post('/settings/smtp/test', async (req, res) => {
+  try {
+    await emailService.sendTest(req.user!.email);
+    res.json({ sent: true, to: req.user!.email });
+  } catch (error) {
+    if (error instanceof EmailNotConfiguredError) {
+      res.status(400).json({ error: error.message });
+      return;
+    }
+    logger.warn('SMTP test failed', error);
+    const detail = error instanceof Error ? error.message : String(error);
+    res.status(502).json({ error: `The mail server refused the message: ${detail}` });
+  }
+});
 
 // GET /api/v1/admin/settings — Get all settings
 settingsRouter.get('/settings', (_req, res) => {
@@ -49,6 +72,20 @@ settingsRouter.put('/settings', (req, res) => {
       if (typeof key !== 'string' || key.trim().length === 0) continue;
 
       const stringValue = value === null || value === '' ? null : String(value);
+
+      // Every link in an email is built on this, so it has to be a real address.
+      if (key === 'site_url' && stringValue !== null) {
+        let ok = false;
+        try {
+          ok = ['http:', 'https:'].includes(new URL(stringValue).protocol);
+        } catch {
+          ok = false;
+        }
+        if (!ok) {
+          res.status(400).json({ error: 'Site address must be a full http(s) address, like https://tree.example.com' });
+          return;
+        }
+      }
 
       if (ENCRYPTED_KEYS.has(key) && stringValue !== null) {
         const encrypted = encrypt(stringValue);

@@ -13,7 +13,7 @@ interface SafeUser {
   email: string;
   display_name: string;
   role: 'admin' | 'editor' | 'limited_editor' | 'viewer';
-  status: 'active' | 'inactive' | 'suspended';
+  status: 'active' | 'inactive' | 'suspended' | 'pending';
   last_login_at: string | null;
   created_at: string;
 }
@@ -57,6 +57,10 @@ function AdminUsersPage() {
      screen while the admin passes it on, and it can never be fetched again. */
   const [resetResult, setResetResult] = useState<{ displayName: string; password: string } | null>(null);
   const [resetCopied, setResetCopied] = useState(false);
+  // Account requests (#88): the role each will get if approved, per request.
+  const [requestRoles, setRequestRoles] = useState<Record<string, string>>({});
+  const [deciding, setDeciding] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
 
   const fetchUsers = useCallback(async () => {
@@ -176,9 +180,49 @@ function AdminUsersPage() {
     }
   };
 
+  const decideRequest = async (u: SafeUser, decision: 'approve' | 'deny') => {
+    if (decision === 'deny' && !window.confirm(
+      `Turn down the request from "${u.display_name}" (${u.email})? It is deleted; they are not emailed.`,
+    )) return;
+    setError('');
+    setNotice('');
+    setDeciding(u.id);
+    try {
+      const role = requestRoles[u.id] ?? 'viewer';
+      const res = await fetch(`/api/v1/admin/users/${u.id}/${decision}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(decision === 'approve' ? { role } : {}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || `Failed to ${decision} the request`);
+        return;
+      }
+      if (decision === 'approve') {
+        setNotice(
+          data.emailSent
+            ? `${u.display_name} can sign in now, and has been emailed to say so.`
+            : `${u.display_name} can sign in now. No email could be sent — let them know yourself.`,
+        );
+      }
+      fetchUsers();
+    } catch {
+      setError(`Failed to ${decision} the request`);
+    } finally {
+      setDeciding(null);
+    }
+  };
+
   if (loading) {
     return <div className={styles.loading}>Loading users…</div>;
   }
+
+  const requests = users.filter(u => u.status === 'pending');
+  const members = users.filter(
+    (u): u is SafeUser & { status: Exclude<SafeUser['status'], 'pending'> } => u.status !== 'pending',
+  );
 
   const roleCards = ['admin', 'editor', 'limited_editor', 'viewer'];
 
@@ -195,6 +239,58 @@ function AdminUsersPage() {
       </div>
 
       {error && <div className={styles.errorMsg}>{error}</div>}
+      {notice && <div className={styles.noticeMsg} role="status">{notice}</div>}
+
+      {requests.length > 0 && (
+        <section className={styles.requests} aria-labelledby="account-requests-title">
+          <h2 id="account-requests-title" className={styles.requestsTitle}>
+            Account requests <span className={styles.requestsCount}>{requests.length}</span>
+          </h2>
+          <ul className={styles.requestList}>
+            {requests.map(u => (
+              <li key={u.id} className={styles.requestRow}>
+                <div className={styles.userCell}>
+                  <Avatar name={u.display_name} size="sm" />
+                  <div>
+                    <div className={styles.userName}>{u.display_name}</div>
+                    <div className={styles.userEmail}>{u.email} · asked {formatDate(u.created_at)}</div>
+                  </div>
+                </div>
+                <div className={styles.requestActions}>
+                  <label className={styles.requestRole}>
+                    <span>Role</span>
+                    <select
+                      value={requestRoles[u.id] ?? 'viewer'}
+                      onChange={e => setRequestRoles(r => ({ ...r, [u.id]: e.target.value }))}
+                      aria-label={`Role for ${u.display_name}`}
+                    >
+                      <option value="viewer">Viewer</option>
+                      <option value="limited_editor">Limited Editor</option>
+                      <option value="editor">Editor</option>
+                    </select>
+                  </label>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => void decideRequest(u, 'approve')}
+                    loading={deciding === u.id}
+                  >
+                    Approve
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void decideRequest(u, 'deny')}
+                    disabled={deciding === u.id}
+                  >
+                    Deny
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {resetResult && (
         <div className={styles.resetBanner}>
@@ -236,7 +332,7 @@ function AdminUsersPage() {
       </div>
 
       <div className={styles.tableWrap}>
-        {users.length === 0 ? (
+        {members.length === 0 ? (
           <div className={styles.emptyState}>No users found.</div>
         ) : (
           <table className={styles.table}>
@@ -250,7 +346,7 @@ function AdminUsersPage() {
               </tr>
             </thead>
             <tbody>
-              {users.map(u => (
+              {members.map(u => (
                 <tr key={u.id}>
                   <td>
                     <div className={styles.userCell}>

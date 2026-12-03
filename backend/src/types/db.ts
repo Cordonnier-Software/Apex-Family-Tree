@@ -6,7 +6,8 @@ export interface User {
   display_name: string;
   password_hash: string;
   role: 'admin' | 'editor' | 'limited_editor' | 'viewer';
-  status: 'active' | 'inactive' | 'suspended';
+  /** pending: self-registered and awaiting an admin's approval (#88). */
+  status: 'active' | 'inactive' | 'suspended' | 'pending';
   home_person_id: string | null;
   last_login_at: string | null;
   created_at: string;

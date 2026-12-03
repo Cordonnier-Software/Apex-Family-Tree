@@ -62,6 +62,12 @@ function AdminSettingsPage() {
   const [smtpUser, setSmtpUser] = useState('');
   const [smtpPass, setSmtpPass] = useState('');
   const [smtpFrom, setSmtpFrom] = useState('');
+  const [siteUrl, setSiteUrl] = useState('');
+  const [testingSmtp, setTestingSmtp] = useState(false);
+
+  // Account requests (#88)
+  const [allowRegistration, setAllowRegistration] = useState(false);
+  const [savingRegistration, setSavingRegistration] = useState(false);
 
   // AI / LLM settings
   const [llmProvider, setLlmProvider] = useState('anthropic');
@@ -96,6 +102,8 @@ function AdminSettingsPage() {
       setSmtpUser(settingsMap.get('smtp_user')?.value || '');
       setSmtpPass('');
       setSmtpFrom(settingsMap.get('smtp_from')?.value || '');
+      setSiteUrl(settingsMap.get('site_url')?.value || '');
+      setAllowRegistration(settingsMap.get('allow_registration')?.value === 'true');
 
       setLlmProvider(settingsMap.get('llm_provider')?.value || 'anthropic');
       setLlmModel(settingsMap.get('llm_model')?.value || 'claude-opus-5-5');
@@ -165,6 +173,7 @@ function AdminSettingsPage() {
         smtp_secure: smtpSecure,
         smtp_user: smtpUser,
         smtp_from: smtpFrom,
+        site_url: siteUrl.trim(),
       };
       // Only include password if user entered a new one
       if (smtpPass) {
@@ -188,6 +197,56 @@ function AdminSettingsPage() {
       setError('Failed to save SMTP settings');
     } finally {
       setSavingSmtp(false);
+    }
+  };
+
+  /* Google Workspace and Gmail: STARTTLS on 587, signed in with an app
+     password. The username is the mailbox address, so it doubles as From. */
+  const useGmailPreset = () => {
+    setSmtpHost('smtp.gmail.com');
+    setSmtpPort('587');
+    setSmtpSecure(false);
+    if (!smtpFrom && smtpUser) setSmtpFrom(smtpUser);
+  };
+
+  const sendTestEmail = async () => {
+    clearMessages();
+    setTestingSmtp(true);
+    try {
+      const res = await fetch('/api/v1/admin/settings/smtp/test', { method: 'POST', credentials: 'include' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || 'The test email could not be sent.');
+        return;
+      }
+      setSuccess(`Test email sent to ${data.to}. Check that inbox (and its spam folder).`);
+    } catch {
+      setError('The test email could not be sent.');
+    } finally {
+      setTestingSmtp(false);
+    }
+  };
+
+  const saveRegistration = async () => {
+    clearMessages();
+    setSavingRegistration(true);
+    try {
+      const res = await fetch('/api/v1/admin/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ settings: { allow_registration: allowRegistration } }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        setError(data.error || 'Failed to save account request settings');
+        return;
+      }
+      setSuccess(allowRegistration ? 'Account requests are open.' : 'Account requests are closed.');
+    } catch {
+      setError('Failed to save account request settings');
+    } finally {
+      setSavingRegistration(false);
     }
   };
 
@@ -356,6 +415,34 @@ function AdminSettingsPage() {
           </div>
 
           <div className={styles.section}>
+            <h2 className={styles.sectionTitle}>Account Requests</h2>
+            <p className={styles.sectionHint}>
+              Let people without an invite ask for an account from the sign-up page. Each request waits
+              in Admin → Users until an admin approves it, and admins are emailed when one arrives.
+            </p>
+            <div className={styles.fieldGroup}>
+              <FormGroup>
+                <label className={styles.toggle}>
+                  <input
+                    type="checkbox"
+                    className={styles.toggleInput}
+                    checked={allowRegistration}
+                    onChange={e => setAllowRegistration(e.target.checked)}
+                    aria-label="Allow account requests"
+                  />
+                  <span className={styles.toggleSlider} />
+                </label>
+                <Label>Allow account requests</Label>
+              </FormGroup>
+            </div>
+            <div className={styles.saveRow}>
+              <Button variant="primary" size="sm" onClick={saveRegistration} loading={savingRegistration}>
+                Save
+              </Button>
+            </div>
+          </div>
+
+          <div className={styles.section}>
             <h2 className={styles.sectionTitle}>Name Display Format</h2>
             <div className={styles.fieldGroup}>
               <FormGroup>
@@ -401,6 +488,19 @@ function AdminSettingsPage() {
       {activeTab === 'smtp' && (
         <div className={styles.section}>
           <h2 className={styles.sectionTitle}>SMTP Configuration</h2>
+          <div className={styles.presetBox}>
+            <div>
+              <strong>Google Workspace or Gmail</strong>
+              <p className={styles.sectionHint}>
+                Sign in with the mailbox address and an <em>app password</em>, not the account's
+                normal password. Turn on 2-Step Verification for that account, then create one at
+                Google Account → Security → App passwords, and paste the 16 characters below.
+              </p>
+            </div>
+            <Button type="button" variant="secondary" size="sm" onClick={useGmailPreset}>
+              Use Gmail settings
+            </Button>
+          </div>
           <div className={styles.fieldGroup}>
             <div className={styles.fieldRow}>
               <FormGroup>
@@ -429,10 +529,14 @@ function AdminSettingsPage() {
                   className={styles.toggleInput}
                   checked={smtpSecure}
                   onChange={e => setSmtpSecure(e.target.checked)}
+                  aria-label="Implicit TLS (port 465)"
                 />
                 <span className={styles.toggleSlider} />
               </label>
-              <Label>Use TLS/SSL</Label>
+              <Label>Implicit TLS (port 465)</Label>
+              <p className={styles.sectionHint}>
+                Leave off for port 587: the connection is still encrypted, by STARTTLS.
+              </p>
             </FormGroup>
             <div className={styles.fieldRow}>
               <FormGroup>
@@ -462,11 +566,27 @@ function AdminSettingsPage() {
                 type="email"
                 value={smtpFrom}
                 onChange={e => setSmtpFrom(e.target.value)}
-                placeholder="noreply@example.com"
+                placeholder="Family Tree <tree@example.com>"
               />
+            </FormGroup>
+            <FormGroup>
+              <Label htmlFor="site-url">Site Address</Label>
+              <Input
+                id="site-url"
+                type="url"
+                value={siteUrl}
+                onChange={e => setSiteUrl(e.target.value)}
+                placeholder="https://tree.example.com"
+              />
+              <p className={styles.sectionHint}>
+                Where people reach this site. Links in emails (invitations, "sign in now") point here.
+              </p>
             </FormGroup>
           </div>
           <div className={styles.saveRow}>
+            <Button type="button" variant="ghost" size="sm" onClick={sendTestEmail} loading={testingSmtp}>
+              Send Test Email
+            </Button>
             <Button variant="primary" size="sm" onClick={saveSmtpSettings} loading={savingSmtp}>
               Save SMTP Settings
             </Button>

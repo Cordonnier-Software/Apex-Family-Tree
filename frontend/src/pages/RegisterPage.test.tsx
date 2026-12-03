@@ -7,9 +7,12 @@ import { AuthProvider } from '../contexts/AuthContext';
 
 let posted: { url: string; body: Record<string, unknown> }[] = [];
 
-function mockApi(registerResponse: { ok: boolean; status: number; body: unknown }) {
+function mockApi(registerResponse: { ok: boolean; status: number; body: unknown }, requestsOpen = false) {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url.includes('/auth/registration')) {
+      return { ok: true, status: 200, json: async () => ({ selfRegistration: requestsOpen }) } as Response;
+    }
     if (url.includes('/auth/register')) {
       posted.push({ url, body: JSON.parse(String(init?.body)) as Record<string, unknown> });
       return { ok: registerResponse.ok, status: registerResponse.status, json: async () => registerResponse.body } as Response;
@@ -131,5 +134,30 @@ describe('RegisterPage', () => {
     await userEvent.click(screen.getByRole('button', { name: /create account/i }));
 
     expect(posted).toHaveLength(0);
+  });
+
+  describe('when the instance takes account requests (#88)', () => {
+    it('makes the code optional and offers to request an account', async () => {
+      mockApi({ ok: true, status: 202, body: { pending: true } }, true);
+      renderAt('/signup');
+
+      const code = await screen.findByLabelText('Invite Code (optional)');
+      expect(code).not.toBeRequired();
+      expect(screen.getByRole('button', { name: 'Request Account' })).toBeInTheDocument();
+    });
+
+    it('sends the request without a code and says it is waiting for approval', async () => {
+      mockApi({ ok: true, status: 202, body: { pending: true } }, true);
+      renderAt('/signup');
+      await screen.findByLabelText('Invite Code (optional)');
+
+      await fillForm();
+      await userEvent.click(screen.getByRole('button', { name: 'Request Account' }));
+
+      expect(await screen.findByRole('heading', { name: 'Request sent' })).toBeInTheDocument();
+      expect(posted[0].body).not.toHaveProperty('code');
+      // Not signed in: no detour to the profile page.
+      expect(screen.queryByText('Profile settings')).toBeNull();
+    });
   });
 });

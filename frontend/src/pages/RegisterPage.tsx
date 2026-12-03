@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { useParams, Navigate, useNavigate } from 'react-router-dom';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useParams, Navigate, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.js';
 import styles from './RegisterPage.module.css';
 
@@ -23,6 +23,18 @@ export default function RegisterPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  /* #88: when the instance takes account requests, the code is optional and
+     signing up without one asks an admin instead. */
+  const [requestsOpen, setRequestsOpen] = useState(false);
+  const [requested, setRequested] = useState(false);
+
+  useEffect(() => {
+    if (token) return;
+    fetch('/api/auth/registration')
+      .then((res) => (res.ok ? res.json() : { selfRegistration: false }))
+      .then((data: { selfRegistration?: boolean }) => setRequestsOpen(Boolean(data.selfRegistration)))
+      .catch(() => setRequestsOpen(false));
+  }, [token]);
 
   if (isLoading) return null;
   if (isAuthenticated) return <Navigate to="/" replace />;
@@ -35,7 +47,7 @@ export default function RegisterPage() {
       setError('All fields are required.');
       return;
     }
-    if (!token && !code.trim()) {
+    if (!token && !code.trim() && !requestsOpen) {
       setError('An invite code is required.');
       return;
     }
@@ -52,13 +64,17 @@ export default function RegisterPage() {
 
     setSubmitting(true);
     try {
-      await register({
+      const { pending } = await register({
         token,
-        code: token ? undefined : code.trim(),
+        code: token || !code.trim() ? undefined : code.trim(),
         email: email.trim(),
         display_name: displayName.trim(),
         password,
       });
+      if (pending) {
+        setRequested(true);
+        return;
+      }
 
       // Already signed in by the time this resolves; #39 opens on the profile.
       navigate('/profile/settings', { replace: true });
@@ -69,6 +85,22 @@ export default function RegisterPage() {
     }
   };
 
+  if (requested) {
+    return (
+      <div className={styles.wrapper}>
+        <div className={styles.card} role="status">
+          <div className={styles.logo}>🌳</div>
+          <h1 className={styles.title}>Request sent</h1>
+          <p className={styles.subtitle}>
+            An administrator will review your request. You will get an email at {email.trim()} when
+            your account is ready, and can sign in then.
+          </p>
+          <Link to="/login">Back to sign in</Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={styles.wrapper}>
       <div className={styles.card}>
@@ -77,13 +109,15 @@ export default function RegisterPage() {
         <p className={styles.subtitle}>
           {token
             ? 'Create your account to accept your invitation.'
-            : 'Enter the invite code you were given to create your account.'}
+            : requestsOpen
+              ? 'Enter your invite code if you have one. Without one, your request goes to an administrator to approve.'
+              : 'Enter the invite code you were given to create your account.'}
         </p>
 
         <form className={styles.form} onSubmit={handleSubmit}>
           {!token && (
             <div className={styles.field}>
-              <label htmlFor="code">Invite Code</label>
+              <label htmlFor="code">{requestsOpen ? 'Invite Code (optional)' : 'Invite Code'}</label>
               <input
                 id="code"
                 type="text"
@@ -93,7 +127,7 @@ export default function RegisterPage() {
                 autoCapitalize="characters"
                 autoComplete="off"
                 autoFocus
-                required
+                required={!requestsOpen}
               />
             </div>
           )}
@@ -147,7 +181,11 @@ export default function RegisterPage() {
           {error && <div className={styles.error}>{error}</div>}
 
           <button type="submit" className={styles.submitBtn} disabled={submitting}>
-            {submitting ? 'Creating Account…' : 'Create Account'}
+            {submitting
+              ? 'Sending…'
+              : !token && requestsOpen && !code.trim()
+                ? 'Request Account'
+                : 'Create Account'}
           </button>
         </form>
       </div>

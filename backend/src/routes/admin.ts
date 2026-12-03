@@ -5,7 +5,7 @@ import { AuditRepository } from '../repositories/AuditRepository.js';
 import { InviteCodeRepository, formatCode, type InviteCode } from '../repositories/InviteCodeRepository.js';
 import { UserRepository } from '../repositories/UserRepository.js';
 import { generateRefreshToken, hashToken, hashPassword, validatePassword, generateTemporaryPassword } from '../services/auth.js';
-import { createEmailService } from '../services/email.js';
+import { createEmailService, composeMessage, siteUrl } from '../services/email.js';
 import { createLogger } from '../services/logger.js';
 import { getDatabase } from '../db/connection.js';
 import type { SafeUser } from '../types/db.js';
@@ -24,6 +24,8 @@ adminRouter.get('/users', (_req, res) => {
     const users = userRepo.findAll();
     const roleCounts: Record<string, number> = {};
     for (const u of users) {
+      // A request awaiting approval is not a member yet (#88).
+      if (u.status === 'pending') continue;
       roleCounts[u.role] = (roleCounts[u.role] || 0) + 1;
     }
     res.json({ users, roleCounts });
@@ -69,7 +71,8 @@ adminRouter.post('/users/invite', async (req, res) => {
       'INSERT INTO invite_tokens (id, token, email, role, invited_by, message, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     ).run(id, tokenHash, email, role, req.user!.userId, message || null, expiresAt, now);
 
-    const sent = await emailService.sendInvite(email, inviteToken, req.user!.email, message);
+    // The admin's own browser says where the site lives, if Site address is unset.
+    const sent = await emailService.sendInvite(email, inviteToken, req.user!.email, message, req.get('origin'));
 
     res.status(201).json({
       invite: { id, email, role, expiresAt },
@@ -202,6 +205,91 @@ adminRouter.put('/users/:id', (req, res) => {
   } catch (error) {
     logger.error('Failed to update user', error);
     res.status(500).json({ error: 'Failed to update user' });
+  }
+});
+
+/** A self-registered account awaiting a decision (#88), or a 4xx already sent. */
+function pendingUser(req: import('express').Request, res: import('express').Response) {
+  const user = userRepo.findById(req.params.id as string);
+  if (!user) {
+    res.status(404).json({ error: 'User not found' });
+    return null;
+  }
+  if (user.status !== 'pending') {
+    res.status(409).json({ error: 'This account is not awaiting approval' });
+    return null;
+  }
+  return user;
+}
+
+/**
+ * POST /api/v1/admin/users/:id/approve — let a self-registered person in.
+ * The role is chosen here; admin is not offered, as with invitations, and can
+ * be given afterwards like any other role change.
+ */
+adminRouter.post('/users/:id/approve', async (req, res) => {
+  try {
+    const role = req.body?.role ?? 'viewer';
+    const validRoles = ['editor', 'limited_editor', 'viewer'];
+    if (!validRoles.includes(role)) {
+      res.status(400).json({ error: `Role must be one of: ${validRoles.join(', ')}` });
+      return;
+    }
+
+    const user = pendingUser(req, res);
+    if (!user) return;
+
+    const { password_hash: _before, ...safeBefore } = user;
+    const approved = userRepo.update(user.id, { status: 'active', role });
+    if (!approved) {
+      res.status(500).json({ error: 'Failed to approve user' });
+      return;
+    }
+    const { password_hash: _, ...safeUser } = approved;
+    recordChange('update', 'user', user.id, safeBefore, safeUser, { label: user.email, via: 'registration_approved' });
+
+    const base = siteUrl(req.get('origin'));
+    const emailSent = await emailService
+      .send(
+        composeMessage(
+          approved.email,
+          'Your account is ready',
+          [`Hello ${approved.display_name},`, 'Your request has been approved. You can sign in now.'],
+          base ? { label: 'Sign in', url: `${base}/login` } : undefined,
+        ),
+      )
+      .then(() => true)
+      .catch((error) => {
+        logger.warn(`Approval email to ${approved.email} not sent`, error);
+        return false;
+      });
+
+    res.json({ user: safeUser as SafeUser, emailSent });
+  } catch (error) {
+    logger.error('Failed to approve user', error);
+    res.status(500).json({ error: 'Failed to approve user' });
+  }
+});
+
+/**
+ * POST /api/v1/admin/users/:id/deny — turn a request down. The account is
+ * deleted, so the address can ask again later; no email is sent.
+ */
+adminRouter.post('/users/:id/deny', (req, res) => {
+  try {
+    const user = pendingUser(req, res);
+    if (!user) return;
+
+    const { password_hash: _, ...safeUser } = user;
+    if (!userRepo.delete(user.id)) {
+      res.status(500).json({ error: 'Failed to deny request' });
+      return;
+    }
+    recordChange('delete', 'user', user.id, safeUser, null, { label: user.email, via: 'registration_denied' });
+    res.json({ message: 'Request denied' });
+  } catch (error) {
+    logger.error('Failed to deny request', error);
+    res.status(500).json({ error: 'Failed to deny request' });
   }
 });
 

@@ -18,9 +18,164 @@ import { InviteCodeRepository } from '../repositories/InviteCodeRepository.js';
 import { recordChange } from '../services/audit.js';
 import { clientIp, runWithContext } from '../services/requestContext.js';
 import { getDatabase } from '../db/connection.js';
+import { SettingsRepository } from '../repositories/SettingsRepository.js';
+import { createEmailService, composeMessage } from '../services/email.js';
+import { createNotificationService, emailChannel } from '../services/notifications.js';
+import { createLogger } from '../services/logger.js';
 
 export const authRouter = Router();
 const userRepo = new UserRepository();
+const logger = createLogger();
+const emailService = createEmailService(logger);
+const notifications = createNotificationService(logger, [emailChannel(emailService)]);
+
+/** #88: allow_registration lets people ask for an account without an invite;
+ *  an admin approves each one. It never opens sign-up without approval. */
+function selfRegistrationOpen(): boolean {
+  return new SettingsRepository().getSettingValue('allow_registration') === 'true';
+}
+
+/* Told by email; neither may hold up or fail the request that caused it. */
+function announceRegistration(user: { email: string; display_name: string }) {
+  void notifications.notifyAdmins({
+    title: 'New account request',
+    body: [
+      `${user.display_name} (${user.email}) has asked for an account.`,
+      'They cannot sign in until an admin approves the request.',
+    ],
+    path: '/admin/users',
+    linkLabel: 'Review requests',
+  });
+  void emailService
+    .send(
+      composeMessage(user.email, 'Your account request', [
+        `Hello ${user.display_name},`,
+        'Thanks for asking to join. An administrator will review your request, and you will get another email when your account is ready.',
+      ]),
+    )
+    .catch((error) => logger.warn(`Registration receipt to ${user.email} not sent`, error));
+}
+
+/* Each request can email someone, so it is limited like sign-up is. */
+const resetLimiter = rateLimit({
+  limit: 5,
+  windowMs: 15 * 60 * 1000,
+  message: 'Too many password reset attempts. Please wait 15 minutes and try again.',
+});
+
+const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
+const sqlTime = (ms: number) => new Date(ms).toISOString().replace('T', ' ').replace('Z', '');
+
+/**
+ * POST /api/auth/forgot-password
+ *
+ * Answers the same whether or not the address has an account, and does not
+ * wait for the email, so neither the reply nor how long it takes says who is
+ * registered. Only active accounts get a link: a pending request has no
+ * password worth recovering yet, and a suspended account stays shut.
+ */
+authRouter.post('/forgot-password', resetLimiter, (req, res) => {
+  const reply = () =>
+    res.json({ message: 'If an account with that email exists, a password reset link has been sent.' });
+  try {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+    const user = email ? userRepo.findByEmail(email) : undefined;
+    if (!user || user.status !== 'active') {
+      reply();
+      return;
+    }
+
+    const rawToken = generateRefreshToken();
+    const now = Date.now();
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    const id = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+
+    const db = getDatabase();
+    db.transaction(() => {
+      // Only the newest link works; asking again retires the earlier ones.
+      db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ? AND used_at IS NULL').run(user.id);
+      db.prepare(
+        'INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)',
+      ).run(id, user.id, hashToken(rawToken), sqlTime(now + RESET_TOKEN_TTL_MS), sqlTime(now));
+    })();
+
+    void emailService.sendPasswordReset(user.email, rawToken);
+    reply();
+  } catch (error) {
+    logger.error('Forgot-password request failed', error);
+    reply();
+  }
+});
+
+/**
+ * POST /api/auth/reset-password
+ *
+ * Spends the emailed token and sets the new password. Every session the
+ * account had is ended, as with an admin reset: whoever had the old password
+ * should not stay signed in on the strength of it.
+ */
+authRouter.post('/reset-password', resetLimiter, async (req, res) => {
+  try {
+    const { token, password } = req.body ?? {};
+    if (typeof token !== 'string' || !token.trim()) {
+      res.status(400).json({ error: 'This password reset link is invalid or has expired.' });
+      return;
+    }
+    const passwordError = validatePassword(password);
+    if (passwordError) {
+      res.status(400).json({ error: passwordError });
+      return;
+    }
+
+    const db = getDatabase();
+    const row = db
+      .prepare('SELECT id, user_id, expires_at, used_at FROM password_reset_tokens WHERE token_hash = ?')
+      .get(hashToken(token.trim())) as
+      | { id: string; user_id: string; expires_at: string; used_at: string | null }
+      | undefined;
+    const now = sqlTime(Date.now());
+    const user = row ? userRepo.findById(row.user_id) : undefined;
+    if (!row || row.used_at || row.expires_at <= now || !user || user.status !== 'active') {
+      res.status(400).json({ error: 'This password reset link is invalid or has expired.' });
+      return;
+    }
+
+    const passwordHash = await hashPassword(password as string);
+    const spent = db.transaction(() => {
+      // Conditional, so two submissions of one link cannot both succeed.
+      const used = db
+        .prepare('UPDATE password_reset_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL')
+        .run(now, row.id).changes;
+      if (used === 0) return false;
+      db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(passwordHash, now, user.id);
+      db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ? AND used_at IS NULL').run(user.id);
+      db.prepare('DELETE FROM refresh_tokens WHERE user_id = ?').run(user.id);
+      return true;
+    })();
+    if (!spent) {
+      res.status(400).json({ error: 'This password reset link is invalid or has expired.' });
+      return;
+    }
+
+    runWithContext({ userId: user.id, ipAddress: clientIp(req) }, () => {
+      recordChange('update', 'user', user.id, { password_reset: false }, { password_reset: true }, {
+        label: user.email,
+        via: 'reset_link',
+      });
+    });
+
+    res.json({ message: 'Password updated. You can sign in with it now.' });
+  } catch (error) {
+    logger.error('Password reset failed', error);
+    res.status(500).json({ error: 'Password reset failed' });
+  }
+});
+
+// GET /api/auth/registration — whether the sign-up page may offer "request an account"
+authRouter.get('/registration', (_req, res) => {
+  res.json({ selfRegistration: selfRegistrationOpen() });
+});
 
 // POST /api/auth/setup — Create admin account (first-run only)
 authRouter.post('/setup', async (req, res) => {
@@ -146,6 +301,8 @@ authRouter.post('/register', registerLimiter, async (req, res) => {
       role = invite.role;
       via = 'invite_token';
       inviteTokenId = invite.id;
+    } else if (selfRegistrationOpen()) {
+      return requestAccount(req, res, email.trim(), (display_name as string).trim(), password as string);
     } else {
       res.status(400).json({ error: 'An invite code is required' });
       return;
@@ -232,6 +389,43 @@ authRouter.post('/register', registerLimiter, async (req, res) => {
   }
 });
 
+/**
+ * Self-registration (#88): the account is created 'pending', with the lowest
+ * role, and no session -- the person cannot sign in until an admin approves
+ * them (POST /admin/users/:id/approve), which is also where the role is set.
+ */
+async function requestAccount(
+  req: import('express').Request,
+  res: import('express').Response,
+  email: string,
+  displayName: string,
+  password: string,
+) {
+  if (userRepo.findByEmail(email)) {
+    res.status(409).json({ error: 'An account with this email already exists' });
+    return;
+  }
+
+  const user = userRepo.create({
+    email,
+    display_name: displayName,
+    password_hash: await hashPassword(password),
+    role: 'viewer',
+    status: 'pending',
+  });
+
+  runWithContext({ userId: null, ipAddress: clientIp(req) }, () => {
+    recordChange('create', 'user', user.id, null, toSafeUser(user), {
+      label: user.email,
+      via: 'self_registration',
+      role: user.role,
+    });
+  });
+
+  announceRegistration(user);
+  res.status(202).json({ pending: true });
+}
+
 // POST /api/auth/login
 authRouter.post(
   '/login',
@@ -251,7 +445,7 @@ authRouter.post(
       return;
     }
 
-    if (user.status !== 'active') {
+    if (user.status !== 'active' && user.status !== 'pending') {
       res.status(403).json({ error: 'Account is disabled' });
       return;
     }
@@ -259,6 +453,16 @@ authRouter.post(
     const validPassword = await verifyPassword(user.password_hash, password);
     if (!validPassword) {
       res.status(401).json({ error: 'Invalid email or password' });
+      return;
+    }
+
+    /* Only after the password: otherwise this would tell anyone which
+       addresses have a request waiting. */
+    if (user.status === 'pending') {
+      res.status(403).json({
+        error: 'Your account is waiting for an administrator to approve it.',
+        code: 'pending_approval',
+      });
       return;
     }
 
