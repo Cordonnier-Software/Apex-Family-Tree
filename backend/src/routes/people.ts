@@ -194,8 +194,18 @@ peopleRouter.put(
   (req, res) => {
     try {
       const repo = new PersonRepository();
-      const { sex, is_living, is_private, notes, display_name } = req.body;
+      const { sex, is_living, is_private, public_override, notes, display_name } = req.body;
       const id = paramStr(req.params.id);
+
+      /* Putting someone in front of the whole internet is an admin's decision
+         (#95). An editor's form may send the value back unchanged. */
+      if (public_override !== undefined && req.user!.role !== 'admin') {
+        const current = repo.findById(id);
+        if (current && toSqliteBool(public_override, 0) !== current.public_override) {
+          res.status(403).json({ error: 'Only an admin can change who is shown on the public tree' });
+          return;
+        }
+      }
 
       const person = repo.update(id, {
         sex,
@@ -203,6 +213,7 @@ peopleRouter.put(
         // rather than being reset to a default.
         ...(is_living !== undefined ? { is_living: toSqliteBool(is_living, 1) } : {}),
         ...(is_private !== undefined ? { is_private: toSqliteBool(is_private, 0) } : {}),
+        ...(public_override !== undefined ? { public_override: toSqliteBool(public_override, 0) } : {}),
         notes,
         display_name,
       });

@@ -9,6 +9,7 @@ const exportData: ExportData = {
       sex: 'F',
       is_living: 1,
       is_private: 0,
+      public_override: 0,
       gedcom_id: '@I1@',
       notes: null,
       display_name: 'Custom display should not export',

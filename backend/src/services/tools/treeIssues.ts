@@ -1,4 +1,7 @@
 import { getDatabase } from '../../db/connection.js';
+import { getPublicTree } from '../publicTree/index.js';
+import { NO_DEATH_RECORD_YEARS } from '../publicTree/rules.js';
+import { getPublicTreeSettings } from '../publicTree/settings.js';
 
 export type TreeIssueStatus = 'open' | 'resolved' | 'dismissed';
 export type TreeIssueSeverity = 'high' | 'medium' | 'low';
@@ -57,6 +60,7 @@ export interface TreeIssueScanResult {
 }
 
 const DEFAULT_LIMIT = 50;
+const SEVERITY_RANK = "CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END";
 
 function now(): string {
   return new Date().toISOString().replace('T', ' ').replace('Z', '');
@@ -176,6 +180,8 @@ function marriageEventWithoutFamilyIssues(): TreeIssueCandidate[] {
     SELECT e.id AS event_id, e.person_id, e.event_date
     FROM events e
     WHERE e.event_type = 'marriage'
+      -- A family's own marriage event has no person, and no need of a match.
+      AND e.person_id IS NOT NULL
       AND NOT EXISTS (
         SELECT 1 FROM families f
         WHERE (f.spouse1_id = e.person_id OR f.spouse2_id = e.person_id)
@@ -209,7 +215,7 @@ function familyWithoutMarriageEventIssues(): TreeIssueCandidate[] {
         SELECT 1 FROM events e
         WHERE e.event_type = 'marriage'
           AND COALESCE(e.event_date, '') = COALESCE(f.marriage_date, '')
-          AND (e.person_id = f.spouse1_id OR e.person_id = f.spouse2_id)
+          AND (e.family_id = f.id OR e.person_id = f.spouse1_id OR e.person_id = f.spouse2_id)
       )
     ORDER BY id ASC
   `).all() as { id: string; spouse1_id: string | null; spouse2_id: string | null; marriage_date: string | null }[];
@@ -407,6 +413,41 @@ function unresolvedImportConflictIssues(): TreeIssueCandidate[] {
   }));
 }
 
+/**
+ * The public tree's research list (#95): people marked deceased who are left
+ * off it because the archive cannot show that they are. Finding the date, or
+ * an admin setting "Show on public tree", takes them off the list at the next
+ * scan; dismissing one with a note records that nothing could be found.
+ *
+ * Listed whether or not the public tree is on, so the gaps can be worked
+ * through before it is.
+ */
+const PUBLIC_TREE_RESEARCH_TYPES = ['public_tree_no_dates', 'public_tree_no_death_record'] as const;
+
+function publicTreeResearchIssues(): TreeIssueCandidate[] {
+  const candidates: TreeIssueCandidate[] = [];
+  for (const [personId, status] of getPublicTree(getPublicTreeSettings().years).statuses) {
+    if (status !== 'no_dates' && status !== 'no_death_record') continue;
+    const label = personLabel(personId);
+    const noDates = status === 'no_dates';
+    candidates.push({
+      type: noDates ? 'public_tree_no_dates' : 'public_tree_no_death_record',
+      severity: 'low',
+      title: noDates
+        ? `${label} has no usable dates`
+        : `${label} has no death on record`,
+      summary: noDates
+        ? 'Left off the public tree: no birth, marriage, divorce, death or burial has a date that can be read.'
+        : `Left off the public tree: marked deceased, but no death, burial or cremation is recorded and the dates do not show a birth more than ${NO_DEATH_RECORD_YEARS} years ago.`,
+      primaryEntityType: 'person',
+      primaryEntityId: personId,
+      relatedEntities: [],
+      fingerprint: `${noDates ? 'public-tree-no-dates' : 'public-tree-no-death-record'}:${personId}`,
+    });
+  }
+  return candidates;
+}
+
 function detectTreeIssues(): TreeIssueCandidate[] {
   return [
     ...activeMarriageIssues(),
@@ -417,6 +458,7 @@ function detectTreeIssues(): TreeIssueCandidate[] {
     ...unconnectedPersonIssues(),
     ...disconnectedBranchIssues(),
     ...unresolvedImportConflictIssues(),
+    ...publicTreeResearchIssues(),
   ];
 }
 
@@ -486,6 +528,16 @@ export function scanTreeIssues(): TreeIssueScanResult {
         existing.id,
       );
     }
+
+    /* The research list is worked down by finding the missing record, so an
+       entry that is no longer detected is done. Every candidate above was just
+       stamped with detectedAt; anything open and older was not seen. */
+    db.prepare(`
+      UPDATE data_quality_issues
+      SET status = 'resolved', resolved_at = ?
+      WHERE status = 'open' AND last_seen_at <> ?
+        AND type IN (${PUBLIC_TREE_RESEARCH_TYPES.map(() => '?').join(', ')})
+    `).run(detectedAt, detectedAt, ...PUBLIC_TREE_RESEARCH_TYPES);
   });
 
   transaction();
@@ -520,9 +572,16 @@ export function listTreeIssues(options: TreeIssueListOptions = {}): { data: Tree
     conditions.push('severity = ?');
     params.push(options.severity);
   }
-  if (options.cursor) {
-    conditions.push('id > ?');
-    params.push(options.cursor);
+  /* The cursor names the last row of the page before, and the next page starts
+     after that row in the order below. It used to compare ids alone, which the
+     list is not sorted by, so a second page skipped and repeated rows. */
+  const after = options.cursor
+    ? db.prepare(`SELECT ${SEVERITY_RANK} AS rank, last_seen_at, id FROM data_quality_issues WHERE id = ?`)
+      .get(options.cursor) as { rank: number; last_seen_at: string; id: string } | undefined
+    : undefined;
+  if (after) {
+    conditions.push(`(${SEVERITY_RANK} > ? OR (${SEVERITY_RANK} = ? AND (last_seen_at < ? OR (last_seen_at = ? AND id > ?))))`);
+    params.push(after.rank, after.rank, after.last_seen_at, after.last_seen_at, after.id);
   }
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -530,7 +589,7 @@ export function listTreeIssues(options: TreeIssueListOptions = {}): { data: Tree
     SELECT * FROM data_quality_issues
     ${where}
     ORDER BY
-      CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
+      ${SEVERITY_RANK},
       last_seen_at DESC,
       id ASC
     LIMIT ?

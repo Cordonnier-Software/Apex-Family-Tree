@@ -5,6 +5,8 @@ import { encrypt } from '../services/encryption.js';
 import { createEmailService, EmailNotConfiguredError } from '../services/email.js';
 import { createLogger } from '../services/logger.js';
 import type { AppSetting } from '../types/db.js';
+import { PUBLIC_TREE_SETTING_PREFIX } from '../services/publicTree/settings.js';
+import { publicTreeAdminRouter } from './publicTreeAdmin.js';
 
 export const settingsRouter = Router();
 const settingsRepo = new SettingsRepository();
@@ -13,6 +15,8 @@ const emailService = createEmailService(logger);
 
 // All settings routes require admin role
 settingsRouter.use(requireRole('admin'));
+
+settingsRouter.use('/public-tree', publicTreeAdminRouter);
 
 // Sensitive keys that should be encrypted
 const ENCRYPTED_KEYS = new Set(['smtp_pass', 'llm_api_key']);
@@ -63,6 +67,13 @@ settingsRouter.put('/settings', (req, res) => {
 
     if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
       res.status(400).json({ error: 'Request body must contain a "settings" object with key-value pairs' });
+      return;
+    }
+
+    /* These decide what strangers can read, so they are checked and audited by
+       their own endpoint, and this one, which stores anything, refuses them. */
+    if (Object.keys(settings).some((key) => key.trim().startsWith(PUBLIC_TREE_SETTING_PREFIX))) {
+      res.status(400).json({ error: 'Public tree settings are changed through /api/v1/admin/public-tree' });
       return;
     }
 
