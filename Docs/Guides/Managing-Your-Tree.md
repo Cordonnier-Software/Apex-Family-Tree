@@ -417,6 +417,8 @@ An Admin can turn on a read-only public tree under **Settings → Public Tree**.
 - It never shows people marked living or private, or any notes, sources, photos or stories.
 - Someone marked deceased is left off if they have no usable dates, or if no death, burial or cremation is recorded and they could have been born in the last 110 years.
 
+**Search engines:** public pages ask not to be listed until an Admin turns on **Let search engines list it**. AFT then publishes a list of the pages at `/sitemap.xml`, which you can submit to Google Search Console or Bing Webmaster Tools to be found sooner. Turning it off later works, but listings can take weeks to disappear, and copies made by other sites are outside your control.
+
 **Researching the gaps:** run a scan in **Tools → Tree Issues** and filter by *Public tree: no dates* or *Public tree: no death on record*. Adding the missing record takes the person off the list at the next scan.
 
 **If nothing can be found:** an Admin can edit the person and set **Public tree** to **Show**. This never publishes living or private people, or recent events.

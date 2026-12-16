@@ -51,6 +51,7 @@ export interface PublicTreeSettings {
   title: string;
   login_link: boolean;
   invite_requests: boolean;
+  search_engines: boolean;
 }
 
 export interface PublicTreeStats {

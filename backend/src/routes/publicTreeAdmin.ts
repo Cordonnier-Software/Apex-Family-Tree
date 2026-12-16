@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { recordChange } from '../services/audit.js';
+import { siteUrl } from '../services/email.js';
 import { createLogger } from '../services/logger.js';
 import {
   getPublicTreeSettings,
@@ -24,7 +25,7 @@ publicTreeAdminRouter.get('/', (req, res) => {
     const index = years === settings.years
       ? getPublicTree(years)
       : buildPublicTree({ years, today: dayKey(new Date()) });
-    res.json({ settings, stats: { years, ...index.stats } });
+    res.json({ settings, site_url: siteUrl(), stats: { years, ...index.stats } });
   } catch (error) {
     if (error instanceof InvalidPublicTreeSettingError) {
       res.status(400).json({ error: error.message });
@@ -39,11 +40,17 @@ publicTreeAdminRouter.get('/', (req, res) => {
 publicTreeAdminRouter.put('/', (req, res) => {
   try {
     const before = getPublicTreeSettings();
-    const { enabled, years, title, login_link, invite_requests } = (req.body ?? {}) as Record<string, unknown>;
-    const settings = updatePublicTreeSettings({ enabled, years, title, login_link, invite_requests });
+    const { enabled, years, title, login_link, invite_requests, search_engines } = (req.body ?? {}) as Record<string, unknown>;
+    const settings = updatePublicTreeSettings({
+      enabled, years, title, login_link, invite_requests, search_engines,
+    });
     // Making part of the archive public is worth being able to look up later.
     recordChange('update', 'setting', 'public_tree', before, settings, { label: 'Public tree' });
-    res.json({ settings, stats: { years: settings.years, ...getPublicTree(settings.years).stats } });
+    res.json({
+      settings,
+      site_url: siteUrl(),
+      stats: { years: settings.years, ...getPublicTree(settings.years).stats },
+    });
   } catch (error) {
     if (error instanceof InvalidPublicTreeSettingError) {
       res.status(400).json({ error: error.message });

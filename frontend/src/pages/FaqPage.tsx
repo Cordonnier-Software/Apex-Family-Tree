@@ -158,7 +158,8 @@ export default function FaqPage() {
               Nothing, unless an admin turns on the public tree in Settings. It then shows names,
               and births, marriages, divorces, deaths and burials that are more than 100 years old,
               or another limit the admin sets. Each record is judged by itself, so a birth in 1890
-              can show while a death in 1950 does not.
+              can show while a death in 1950 does not. Search engines are asked not to list these pages
+              unless an admin allows it.
             </p>
             <p>
               Living and private people never appear, and neither do notes, sources, photos or

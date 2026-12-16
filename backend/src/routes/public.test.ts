@@ -149,7 +149,7 @@ describe('switching the public tree on', () => {
   it('is an admin setting, checked and audited', async () => {
     expect((await put('/admin/public-tree', { enabled: true }, 'editor')).status).toBe(403);
     for (const bad of [{ years: 0 }, { years: 74 }, { years: 99.5 }, { years: 'many' }, { enabled: 'true' }, { years: null },
-      { login_link: 1 }, { invite_requests: 'no' }, { title: 5 }, { title: 'x'.repeat(101) }]) {
+      { login_link: 1 }, { invite_requests: 'no' }, { search_engines: 'yes' }, { title: 5 }, { title: 'x'.repeat(101) }]) {
       expect([bad, (await put('/admin/public-tree', bad)).status]).toEqual([bad, 400]);
     }
     // Nothing is written when any part is wrong.
@@ -358,7 +358,8 @@ describe('the admin summary', () => {
   it('says how many are hidden and why, and previews another limit without saving it', async () => {
     const now = await get('/admin/public-tree', 'admin');
     expect(now.body).toEqual({
-      settings: { enabled: true, years: 100, title: '', login_link: true, invite_requests: true },
+      settings: { enabled: true, years: 100, title: '', login_link: true, invite_requests: true, search_engines: false },
+      site_url: null,
       stats: { years: 100, total: 7, public: 5, living: 1, private: 1, recent: 0, no_dates: 0, no_death_record: 0 },
     });
     const preview = await get('/admin/public-tree?years=150', 'admin');

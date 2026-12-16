@@ -4,6 +4,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { initializeDataDirectories } from './services/init.js';
@@ -11,6 +12,7 @@ import { createLogger } from './services/logger.js';
 import { healthRouter } from './routes/health.js';
 import { authRouter } from './routes/auth.js';
 import { apiRouter } from './routes/api.js';
+import { createPublicPagesRouter } from './routes/publicPages.js';
 import { initializeDatabase, closeDatabase } from './db/connection.js';
 import { runMigrations, hasPendingMigrations } from './db/migrator.js';
 import { applyRetentionPolicy, createPreMigrationBackup, createStartupBackup } from './services/backup.js';
@@ -41,6 +43,9 @@ app.use('/api', apiRouter);
 // Serve frontend static files in production
 if (process.env.NODE_ENV === 'production') {
   const frontendDist = path.join(__dirname, '../../frontend/dist');
+  // The public tree's pages (#95), robots.txt and the sitemap.
+  app.use(createPublicPagesRouter(() => fs.readFileSync(path.join(frontendDist, 'index.html'), 'utf8')));
+
   // Hashed assets (e.g. /assets/PeoplePage-abc123.js) are safe to cache long-term.
   // index.html must never be cached — it references those hashed filenames and must
   // always be fresh so stale chunk errors don't occur after a redeploy.
@@ -48,11 +53,14 @@ if (process.env.NODE_ENV === 'production') {
     setHeaders(res, filePath) {
       if (filePath.endsWith('index.html')) {
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.setHeader('X-Robots-Tag', 'noindex');
       }
     },
   }));
   app.get('*', (_req, res) => {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    // Everything but the public tree is for members.
+    res.setHeader('X-Robots-Tag', 'noindex');
     res.sendFile(path.join(frontendDist, 'index.html'));
   });
 }
