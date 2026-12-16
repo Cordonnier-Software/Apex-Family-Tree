@@ -9,6 +9,8 @@ import styles from './PublicTreeSettings.module.css';
 
 interface Answer {
   settings: Settings;
+  /** The configured site address, which search engines need. */
+  site_url: string | null;
   stats: PublicTreeStats;
   error?: string;
 }
@@ -35,6 +37,7 @@ export default function PublicTreeSettings({ accountRequestsOpen, onError, onSuc
   const [form, setForm] = useState<Settings | null>(null);
   const [years, setYears] = useState('');
   const [stats, setStats] = useState<PublicTreeStats | null>(null);
+  const [siteUrl, setSiteUrl] = useState<string | null>(null);
   const [yearsError, setYearsError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -43,6 +46,7 @@ export default function PublicTreeSettings({ accountRequestsOpen, onError, onSuc
     setForm(answer.settings);
     setYears(String(answer.settings.years));
     setStats(answer.stats);
+    setSiteUrl(answer.site_url);
     setYearsError('');
   }, []);
 
@@ -87,7 +91,7 @@ export default function PublicTreeSettings({ accountRequestsOpen, onError, onSuc
     }
   };
 
-  const toggle = (key: 'enabled' | 'login_link' | 'invite_requests', label: string, hint: string) => (
+  const toggle = (key: 'enabled' | 'login_link' | 'invite_requests' | 'search_engines', label: string, hint: string) => (
     <label className={styles.check}>
       <input type="checkbox" checked={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.checked })} />
       <span>
@@ -171,6 +175,9 @@ export default function PublicTreeSettings({ accountRequestsOpen, onError, onSuc
         {toggle('invite_requests', 'Invite visitors to request an account', accountRequestsOpen
           ? 'Requests wait in Admin → Users for your approval.'
           : 'Has no effect yet: account requests are closed. Open them on the Instance tab.')}
+        {toggle('search_engines', 'Let search engines list it', siteUrl
+          ? `Names on the public tree can then turn up in web searches, under ${siteUrl}. If you turn this off later, listings can take weeks to disappear.`
+          : 'Needs the site address. Set it on the Email (SMTP) tab first.')}
       </div>
 
       <div className={page.saveRow}>

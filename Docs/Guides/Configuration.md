@@ -206,6 +206,7 @@ Under **Settings → Public Tree**. See [The public tree](Managing-Your-Tree.md#
 | **Title** | Heading of the public pages | The instance name |
 | **Link to it from the sign-in page** | Adds "Browse the public family tree" | On |
 | **Invite visitors to request an account** | Has no effect unless account requests are open | On |
+| **Let search engines list it** | Allows Google, Bing and others to list the public pages. Needs the **Site address** from the Email (SMTP) tab | Off |
 
 ### Session Settings
 

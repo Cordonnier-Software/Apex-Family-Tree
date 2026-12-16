@@ -113,6 +113,16 @@ describe('the public search page', () => {
   });
 });
 
+describe('the browser tab', () => {
+  it('goes back to the app name, not the title the server sent', async () => {
+    document.title = 'Henry Hollis (b. 1890) · The Hollis Family';
+    const { unmount } = open('/public/people/henry');
+    await screen.findByRole('heading', { level: 1, name: 'Henry Hollis' });
+    unmount();
+    expect(document.title).toBe('Apex Family Tree');
+  });
+});
+
 describe('inviting visitors', () => {
   const invitations = () => screen.queryAllByRole('link', { name: 'Request an account' });
 

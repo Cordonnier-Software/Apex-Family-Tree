@@ -4,7 +4,8 @@ import { verifyAccessToken } from '../services/auth.js';
 import { createLogger } from '../services/logger.js';
 import { SettingsRepository } from '../repositories/SettingsRepository.js';
 import { getPublicTreeSettings, publicTreeTitle } from '../services/publicTree/settings.js';
-import { getPublicTree, searchPublicTree } from '../services/publicTree/index.js';
+import { getPublicTree } from '../services/publicTree/index.js';
+import { readPublicSearch } from '../services/publicTree/query.js';
 
 /**
  * The public tree (#95): the only part of /api/v1 that answers without a
@@ -17,9 +18,6 @@ import { getPublicTree, searchPublicTree } from '../services/publicTree/index.js
 export const publicRouter = Router();
 const logger = createLogger();
 
-const PAGE_SIZE = 25;
-const MAX_PAGE_SIZE = 100;
-
 /* One answer for switched off, hidden and never existed. Telling them apart
    would let a visitor confirm that somebody is in the tree. */
 function notFound(res: Response): void {
@@ -27,7 +25,7 @@ function notFound(res: Response): void {
 }
 
 /** Admins can look before switching it on. */
-function isAdmin(req: Request): boolean {
+export function isAdmin(req: Request): boolean {
   const token = req.cookies?.access_token;
   return typeof token === 'string' && verifyAccessToken(token)?.role === 'admin';
 }
@@ -40,14 +38,6 @@ function requirePublicTree(req: Request, res: Response, next: NextFunction): voi
     return;
   }
   next();
-}
-
-function text(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() ? value.trim().slice(0, 100) : undefined;
-}
-
-function wholeNumber(value: unknown): number | undefined {
-  return typeof value === 'string' && /^\d{1,6}$/.test(value.trim()) ? Number(value) : undefined;
 }
 
 publicRouter.use(rateLimit({
@@ -76,27 +66,10 @@ publicRouter.get('/surnames', (_req, res) => {
   res.json({ data: getPublicTree(getPublicTreeSettings().years).surnames });
 });
 
-/* GET /api/v1/public/people — search, by birth year.
-   Numbered pages rather than the keyset cursors the rest of the API uses: the
-   list is in memory, so a page costs nothing to reach, and a page number makes
-   a link that can be shared and crawled. */
+// GET /api/v1/public/people — search, by birth year
 publicRouter.get('/people', (req, res) => {
-  const results = searchPublicTree(getPublicTree(getPublicTreeSettings().years), {
-    surname: text(req.query.surname),
-    given: text(req.query.given),
-    place: text(req.query.place),
-    bornFrom: wholeNumber(req.query.born_from),
-    bornTo: wholeNumber(req.query.born_to),
-  });
-  const limit = Math.min(Math.max(wholeNumber(req.query.limit) ?? PAGE_SIZE, 1), MAX_PAGE_SIZE);
-  const page = Math.max(wholeNumber(req.query.page) ?? 1, 1);
-
-  res.json({
-    data: results.slice((page - 1) * limit, page * limit),
-    page,
-    total_pages: Math.ceil(results.length / limit),
-    total_count: results.length,
-  });
+  const { filtered: _filtered, ...page } = readPublicSearch(getPublicTree(getPublicTreeSettings().years), req.query);
+  res.json(page);
 });
 
 // GET /api/v1/public/people/:id — one person's public facts and family

@@ -5,6 +5,9 @@ import { usePublicTree } from '@/hooks/usePublicTree';
 import type { PublicTreeInfo } from '@/types/publicTree';
 import styles from './PublicLayout.module.css';
 
+/** As in index.html, for the members' pages, which do not set one. */
+const APP_TITLE = 'Apex Family Tree';
+
 interface PublicLayoutProps {
   /** Put before the site's name in the browser tab. */
   pageTitle?: string;
@@ -28,9 +31,9 @@ export default function PublicLayout({ pageTitle, children, aside }: PublicLayou
 
   useEffect(() => {
     if (!title) return;
-    const before = document.title;
     document.title = pageTitle ? `${pageTitle} · ${title}` : title;
-    return () => { document.title = before; };
+    // Not whatever was there before: the server may have sent this page with its own title.
+    return () => { document.title = APP_TITLE; };
   }, [title, pageTitle]);
 
   if (info.status === 'loading' && !info.data) return <div className={styles.page} aria-busy="true" />;

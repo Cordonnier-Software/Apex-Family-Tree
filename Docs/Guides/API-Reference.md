@@ -951,8 +951,10 @@ Add `?years=90` to preview a different limit without saving it.
 ```json
 {
   "settings": {
-    "enabled": false, "years": 100, "title": "", "login_link": true, "invite_requests": true
+    "enabled": false, "years": 100, "title": "", "login_link": true, "invite_requests": true,
+    "search_engines": false
   },
+  "site_url": "https://tree.example.com",
   "stats": {
     "years": 100, "total": 1000, "public": 600, "living": 250, "private": 10,
     "recent": 80, "no_dates": 50, "no_death_record": 10
@@ -964,7 +966,8 @@ Add `?years=90` to preview a different limit without saving it.
 
 ### `PUT /api/v1/admin/public-tree`
 
-**Request:** any of the settings above, such as `{ "enabled": true }`. The rest are left alone. `years` is a whole number from 75 to 300.
+**Request:** any of the settings above, such as `{ "enabled": true }`. The rest are left alone. `years` is a whole number from 75 to 300,
+and `search_engines` can only be turned on once a site address is set (`site_url`, `null` until then).
 The response is the same as for `GET`. Changes are written to the audit log. `PUT /api/v1/admin/settings` refuses these settings.
 
 ---
@@ -1022,6 +1025,18 @@ someone who does not exist.
 ### `GET /api/v1/public/people/:id`
 
 One person: `id`, `name`, `lifespan`, `surname`, `events`, `parents` (with `siblings`) and `unions` (with `children`).
+
+### Pages for search engines
+
+Served outside `/api`, in production builds only:
+
+| Path | What it is |
+|---|---|
+| `/public`, `/public/people/:id` | The app, with the page's title, description and text already in the HTML. Sent with `X-Robots-Tag: noindex` unless `search_engines` is on. Searches always are |
+| `/sitemap.xml` | Every public person's address. `404` unless `search_engines` is on |
+| `/robots.txt` | Blocks nothing, because a search engine has to fetch a page to see `noindex`. Links the sitemap when there is one |
+
+Every other page of the app is sent with `noindex`.
 
 ---
 
