@@ -115,7 +115,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({ onEditPerson }) => {
           </div>
           <div className={styles.infoRow}>
             <span className={styles.infoLabel}>Privacy</span>
-            <span className={styles.infoValue}>{person.is_private ? 'Private' : 'Public'}</span>
+            <span className={styles.infoValue}>{person.is_private ? 'Private' : 'Family'}</span>
           </div>
         </div>
 

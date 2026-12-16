@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import AppShell from '@/components/AppShell/AppShell';
 import Navbar from '@/components/Navbar/Navbar';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -89,7 +89,9 @@ export default function TreeIssuesPage() {
   const [summary, setSummary] = useState<TreeIssueSummary | null>(null);
   const [issues, setIssues] = useState<TreeIssue[]>([]);
   const [statusFilter, setStatusFilter] = useState<IssueStatus | 'all'>('open');
-  const [typeFilter, setTypeFilter] = useState('all');
+  // A link can open the page on one type, as the public tree settings do.
+  const [searchParams] = useSearchParams();
+  const [typeFilter, setTypeFilter] = useState(() => searchParams.get('type') || 'all');
   const [severityFilter, setSeverityFilter] = useState<IssueSeverity | 'all'>('all');
   const [dismissNotes, setDismissNotes] = useState<Record<string, string>>({});
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -159,8 +161,10 @@ export default function TreeIssuesPage() {
     if (summary) {
       for (const type of Object.keys(summary.byType)) types.add(type);
     }
+    // Or the filter would show "All" while filtering on a type with no issues.
+    if (typeFilter !== 'all') types.add(typeFilter);
     return Array.from(types).sort();
-  }, [issues, summary]);
+  }, [issues, summary, typeFilter]);
 
   const scan = async () => {
     setWorking(true);

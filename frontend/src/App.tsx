@@ -45,6 +45,8 @@ const LoginPage = React.lazy(() => import('./pages/LoginPage'));
 const RegisterPage = React.lazy(() => import('./pages/RegisterPage'));
 const ForgotPasswordPage = React.lazy(() => import('./pages/ForgotPasswordPage'));
 const ResetPasswordPage = React.lazy(() => import('./pages/ResetPasswordPage'));
+const PublicTreePage = React.lazy(() => import('./pages/PublicTreePage'));
+const PublicPersonPage = React.lazy(() => import('./pages/PublicPersonPage'));
 const MediaPage = React.lazy(() => import('./pages/MediaPage'));
 const AboutPage = React.lazy(() => import('./pages/AboutPage'));
 const FaqPage = React.lazy(() => import('./pages/FaqPage'));
@@ -99,6 +101,11 @@ function App() {
               <Route path="/signup" element={<RegisterPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
+
+              {/* The public tree (#95): readable without signing in, and a 404
+                  from the server unless an admin has switched it on. */}
+              <Route path="/public" element={<PublicTreePage />} />
+              <Route path="/public/people/:id" element={<PublicPersonPage />} />
 
               {/* Main app routes (protected) */}
               <Route path="/" element={<ProtectedRoute><TreePage /></ProtectedRoute>} />

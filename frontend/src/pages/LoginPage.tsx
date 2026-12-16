@@ -14,11 +14,16 @@ export default function LoginPage() {
   const [searchParams] = useSearchParams();
   // #88: whether to offer "request an account" rather than only an invite code.
   const [requestsOpen, setRequestsOpen] = useState(false);
+  // #95: there is a public tree, and the admin wants it offered here.
+  const [publicTree, setPublicTree] = useState(false);
 
   useEffect(() => {
     fetch('/api/auth/registration')
       .then((res) => (res.ok ? res.json() : { selfRegistration: false }))
-      .then((data: { selfRegistration?: boolean }) => setRequestsOpen(Boolean(data.selfRegistration)))
+      .then((data: { selfRegistration?: boolean; publicTree?: boolean }) => {
+        setRequestsOpen(Boolean(data.selfRegistration));
+        setPublicTree(Boolean(data.publicTree));
+      })
       .catch(() => setRequestsOpen(false));
   }, []);
 
@@ -97,6 +102,12 @@ export default function LoginPage() {
               way in that is not a link an admin has to send them. */}
           <Link to="/signup">{requestsOpen ? 'Need an account? Request one' : 'Have an invite code?'}</Link>
         </div>
+
+        {publicTree && (
+          <div className={styles.publicTree}>
+            <Link to="/public">Browse the public family tree</Link>
+          </div>
+        )}
       </div>
     </div>
   );

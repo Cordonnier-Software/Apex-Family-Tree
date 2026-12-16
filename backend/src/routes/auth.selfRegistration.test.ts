@@ -92,9 +92,9 @@ afterEach(() => db.close());
 
 describe('GET /auth/registration', () => {
   it('tells the sign-up page whether requests are open', async () => {
-    expect((await request(buildApp()).get('/api/auth/registration')).body).toEqual({ selfRegistration: false });
+    expect((await request(buildApp()).get('/api/auth/registration')).body).toEqual({ selfRegistration: false, publicTree: false });
     openRegistration();
-    expect((await request(buildApp()).get('/api/auth/registration')).body).toEqual({ selfRegistration: true });
+    expect((await request(buildApp()).get('/api/auth/registration')).body).toEqual({ selfRegistration: true, publicTree: false });
   });
 });
 

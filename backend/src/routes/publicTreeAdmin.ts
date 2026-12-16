@@ -35,12 +35,12 @@ publicTreeAdminRouter.get('/', (req, res) => {
   }
 });
 
-// PUT /api/v1/admin/public-tree — { enabled?, years? }
+// PUT /api/v1/admin/public-tree — any of the settings; the rest are left alone
 publicTreeAdminRouter.put('/', (req, res) => {
   try {
     const before = getPublicTreeSettings();
-    const { enabled, years } = (req.body ?? {}) as { enabled?: unknown; years?: unknown };
-    const settings = updatePublicTreeSettings({ enabled, years });
+    const { enabled, years, title, login_link, invite_requests } = (req.body ?? {}) as Record<string, unknown>;
+    const settings = updatePublicTreeSettings({ enabled, years, title, login_link, invite_requests });
     // Making part of the archive public is worth being able to look up later.
     recordChange('update', 'setting', 'public_tree', before, settings, { label: 'Public tree' });
     res.json({ settings, stats: { years: settings.years, ...getPublicTree(settings.years).stats } });

@@ -146,14 +146,26 @@ export default function FaqPage() {
 
           <Qa id="faq-privacy" q="Who can see a person I have marked private?">
             <p>
-              Three levels. <strong>Public</strong> is visible to everyone with an account on this
-              instance. <strong>Family only</strong> is visible to anyone logged in.{' '}
-              <strong>Private</strong> is visible to admins and editors only — viewers do not see
-              those people on the canvas at all.
+              Everyone with an account on this instance. <strong>Private</strong> keeps someone off
+              the public tree, and out of Archive Search for viewers. It does not hide them
+              elsewhere: everyone who can sign in still sees them on the tree, in the People list
+              and on their own page. <strong>Family</strong> is everyone else.
+            </p>
+          </Qa>
+
+          <Qa id="faq-public-tree" q="What can people see without an account?">
+            <p>
+              Nothing, unless an admin turns on the public tree in Settings. It then shows names,
+              and births, marriages, divorces, deaths and burials that are more than 100 years old,
+              or another limit the admin sets. Each record is judged by itself, so a birth in 1890
+              can show while a death in 1950 does not.
             </p>
             <p>
-              The level affects what the API returns, not just what the page draws, so it is a real
-              restriction rather than a display preference.
+              Living and private people never appear, and neither do notes, sources, photos or
+              stories. Someone marked deceased with no dates, or with no death on record and a birth
+              in the last 110 years, is left off and listed in Tree Issues for research. If nothing
+              can be found, an admin can set <strong>Public tree</strong> to <strong>Show</strong>{' '}
+              when editing that person.
             </p>
           </Qa>
 

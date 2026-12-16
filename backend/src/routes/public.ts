@@ -2,7 +2,8 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { rateLimit } from '../middleware/rateLimit.js';
 import { verifyAccessToken } from '../services/auth.js';
 import { createLogger } from '../services/logger.js';
-import { getPublicTreeSettings } from '../services/publicTree/settings.js';
+import { SettingsRepository } from '../repositories/SettingsRepository.js';
+import { getPublicTreeSettings, publicTreeTitle } from '../services/publicTree/settings.js';
 import { getPublicTree, searchPublicTree } from '../services/publicTree/index.js';
 
 /**
@@ -58,8 +59,16 @@ publicRouter.use(requirePublicTree);
 
 // GET /api/v1/public — what this public tree is and how much is in it
 publicRouter.get('/', (_req, res) => {
-  const { years } = getPublicTreeSettings();
-  res.json({ years, people: getPublicTree(years).entries.size });
+  const settings = getPublicTreeSettings();
+  res.json({
+    title: publicTreeTitle(settings),
+    years: settings.years,
+    people: getPublicTree(settings.years).entries.size,
+    // Only an admin looking early ever sees false.
+    enabled: settings.enabled,
+    account_requests:
+      settings.invite_requests && new SettingsRepository().getSettingValue('allow_registration') === 'true',
+  });
 });
 
 // GET /api/v1/public/surnames — most common first

@@ -1,0 +1,67 @@
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.check input {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  flex-shrink: 0;
+  accent-color: var(--color-primary-600);
+}
+
+.check strong,
+.hint {
+  display: block;
+}
+
+.hint {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.years {
+  max-width: 120px;
+}
+
+.stats {
+  padding: var(--space-4);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-gray-200);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+}
+
+.stats p {
+  margin: 0;
+}
+
+.stats p > strong {
+  font-size: var(--font-size-xl);
+}
+
+.stats dl {
+  margin: var(--space-3) 0;
+  max-width: 320px;
+}
+
+.stats dl > div {
+  display: flex;
+  justify-content: space-between;
+  color: var(--color-text-secondary);
+}
+
+.stats dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.preview {
+  align-self: center;
+  margin-right: auto;
+  font-size: var(--font-size-sm);
+}
