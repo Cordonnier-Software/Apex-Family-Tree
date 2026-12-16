@@ -950,7 +950,9 @@ Add `?years=90` to preview a different limit without saving it.
 **Response (200):**
 ```json
 {
-  "settings": { "enabled": false, "years": 100 },
+  "settings": {
+    "enabled": false, "years": 100, "title": "", "login_link": true, "invite_requests": true
+  },
   "stats": {
     "years": 100, "total": 1000, "public": 600, "living": 250, "private": 10,
     "recent": 80, "no_dates": 50, "no_death_record": 10
@@ -962,7 +964,7 @@ Add `?years=90` to preview a different limit without saving it.
 
 ### `PUT /api/v1/admin/public-tree`
 
-**Request:** `{ "enabled": true, "years": 100 }`. Both are optional; `years` is a whole number from 75 to 300.
+**Request:** any of the settings above, such as `{ "enabled": true }`. The rest are left alone. `years` is a whole number from 75 to 300.
 The response is the same as for `GET`. Changes are written to the audit log. `PUT /api/v1/admin/settings` refuses these settings.
 
 ---
@@ -987,7 +989,9 @@ someone who does not exist.
 
 ### `GET /api/v1/public`
 
-`{ "years": 100, "people": 600 }`
+`{ "title": "The Hollis Family", "years": 100, "people": 600, "enabled": true, "account_requests": true }`
+
+`enabled` is `false` only for an admin looking before the tree is turned on.
 
 ### `GET /api/v1/public/surnames`
 

@@ -1,0 +1,168 @@
+/* Teal 600 is too pale for small text on white, and 700 too dark for night
+   mode, so the pages here share one link colour that clears AA in both. */
+.page {
+  --public-link: var(--color-primary-700);
+
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg-app);
+  color: var(--color-text-primary);
+}
+
+:global(:root[data-theme='dark']) .page {
+  --public-link: var(--color-primary-300);
+}
+
+.page main a,
+.page aside a {
+  color: var(--public-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.header {
+  background: var(--color-topbar-bg);
+  color: var(--color-topbar-text);
+}
+
+.headerInner,
+.columns,
+.footer {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: var(--space-4) var(--space-5);
+}
+
+.headerInner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-6);
+}
+
+.brand {
+  display: flex;
+  flex-direction: column;
+  color: inherit;
+  line-height: var(--line-height-tight);
+}
+
+.brand strong {
+  font-size: var(--font-size-lg);
+}
+
+.brand span {
+  font-size: var(--font-size-xs);
+  color: var(--color-topbar-muted);
+}
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  font-size: var(--font-size-sm);
+}
+
+.nav a {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-topbar-text);
+}
+
+.nav .signIn {
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-topbar-muted);
+  font-weight: var(--font-weight-semibold);
+}
+
+.preview {
+  margin: 0;
+  padding: var(--space-2) var(--space-5);
+  text-align: center;
+  font-size: var(--font-size-sm);
+  background: var(--color-accent-200);
+  color: #78350f;
+}
+
+.columns {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: var(--space-8);
+  padding-top: var(--space-8);
+  padding-bottom: var(--space-12);
+}
+
+.main {
+  min-width: 0;
+}
+
+.aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.note {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  padding: var(--space-5);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.note h2 {
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  margin: 0 0 var(--space-2);
+}
+
+.note p {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.page aside .request {
+  display: block;
+  margin-top: var(--space-4);
+  padding: var(--space-3);
+  text-align: center;
+  text-decoration: none;
+  font-weight: var(--font-weight-semibold);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-md);
+}
+
+.footer {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  border-top: 1px solid var(--color-border);
+}
+
+.closed {
+  margin: auto;
+  padding: var(--space-8);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.closed h1 {
+  font-size: var(--font-size-2xl);
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    padding-top: var(--space-6);
+  }
+}

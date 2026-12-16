@@ -16,6 +16,7 @@ const { registerCustomFunctions } = await import('../db/connection.js');
 const { runMigrations } = await import('../db/migrator.js');
 const { generateAccessToken } = await import('../services/auth.js');
 const { apiRouter } = await import('./api.js');
+const { authRouter } = await import('./auth.js');
 const { PersonRepository } = await import('../repositories/PersonRepository.js');
 const { parseGedcomDate } = await import('../utils/gedcom-date.js');
 
@@ -26,6 +27,7 @@ const logger: Logger = { info: () => {}, warn: () => {}, error: () => {}, debug:
 const app = express();
 app.use(express.json());
 app.use(cookieParser());
+app.use('/api/auth', authRouter);
 app.use('/api', apiRouter);
 
 const cookie = (role: 'admin' | 'editor' | 'viewer') =>
@@ -146,7 +148,8 @@ describe('switching the public tree on', () => {
 
   it('is an admin setting, checked and audited', async () => {
     expect((await put('/admin/public-tree', { enabled: true }, 'editor')).status).toBe(403);
-    for (const bad of [{ years: 0 }, { years: 74 }, { years: 99.5 }, { years: 'many' }, { enabled: 'true' }, { years: null }]) {
+    for (const bad of [{ years: 0 }, { years: 74 }, { years: 99.5 }, { years: 'many' }, { enabled: 'true' }, { years: null },
+      { login_link: 1 }, { invite_requests: 'no' }, { title: 5 }, { title: 'x'.repeat(101) }]) {
       expect([bad, (await put('/admin/public-tree', bad)).status]).toEqual([bad, 400]);
     }
     // Nothing is written when any part is wrong.
@@ -263,7 +266,9 @@ describe('searching', () => {
   });
 
   it('counts only public people', async () => {
-    expect((await get('/public')).body).toEqual({ years: 100, people: 5 });
+    expect((await get('/public')).body).toEqual({
+      title: 'Apex Family Tree', years: 100, people: 5, enabled: true, account_requests: false,
+    });
     expect((await get('/public/surnames')).body.data).toEqual([
       { surname: 'Hollis', count: 3 }, { surname: 'Brandt', count: 1 }, { surname: 'Vogel', count: 1 },
     ]);
@@ -316,11 +321,44 @@ describe('the "Show on public tree" flag', () => {
   });
 });
 
+describe('what the pages are told', () => {
+  const signIn = async () => (await request(app).get('/api/auth/registration')).body;
+
+  it('links the sign-in page only while the tree is on and the link is wanted', async () => {
+    expect(await signIn()).toEqual({ selfRegistration: false, publicTree: true });
+    await put('/admin/public-tree', { login_link: false });
+    expect((await signIn()).publicTree).toBe(false);
+    await put('/admin/public-tree', { login_link: true, enabled: false });
+    expect((await signIn()).publicTree).toBe(false);
+  });
+
+  it('invites account requests only when they are open', async () => {
+    const invited = async () => (await get('/public')).body.account_requests;
+    await put('/admin/settings', { settings: { allow_registration: true } });
+    expect(await invited()).toBe(true);
+    await put('/admin/public-tree', { invite_requests: false });
+    expect(await invited()).toBe(false);
+  });
+
+  it('is headed by its own title, or the instance name', async () => {
+    const title = async () => (await get('/public')).body.title;
+    await put('/admin/public-tree', { title: '  The Hollis Family  ' });
+    expect(await title()).toBe('The Hollis Family');
+    await put('/admin/public-tree', { title: '' });
+    expect(await title()).toBe('Apex Family Tree');
+  });
+
+  it('tells an admin looking early that it is off', async () => {
+    await put('/admin/public-tree', { enabled: false });
+    expect((await get('/public', 'admin')).body.enabled).toBe(false);
+  });
+});
+
 describe('the admin summary', () => {
   it('says how many are hidden and why, and previews another limit without saving it', async () => {
     const now = await get('/admin/public-tree', 'admin');
     expect(now.body).toEqual({
-      settings: { enabled: true, years: 100 },
+      settings: { enabled: true, years: 100, title: '', login_link: true, invite_requests: true },
       stats: { years: 100, total: 7, public: 5, living: 1, private: 1, recent: 0, no_dates: 0, no_death_record: 0 },
     });
     const preview = await get('/admin/public-tree?years=150', 'admin');

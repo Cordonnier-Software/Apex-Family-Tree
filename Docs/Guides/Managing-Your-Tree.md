@@ -115,10 +115,7 @@ This step captures the person's basic identity.
    - Deceased
    - Unknown
 
-9. **Privacy** — Controls who can see this person's details:
-   - **Public** — Visible to all users
-   - **Family only** — Visible to logged-in users only
-   - **Private** — Visible to Admins and Editors only
+9. **Mark as private** — Keeps this person off the public tree. See [Understanding Privacy Settings](#understanding-privacy-settings).
 
 > **Tip:** An info box at the bottom reminds you that birth dates, death dates, and other events are entered in the next step.
 
@@ -405,17 +402,24 @@ Click on a search result to navigate to that person on the canvas and select the
 
 ## Understanding Privacy Settings
 
-Each person in your tree has a **Privacy** setting that controls visibility:
+Everyone who can sign in to your AFT instance can see everyone on the tree, in the People list and on their own page. Each person's **Privacy** setting decides two things: whether they may appear on the public tree, and who finds them in Archive Search.
 
-| Level | Who Can See | Best For |
+| Level | Public tree | Archive Search |
 |---|---|---|
-| **Public** | All users of your AFT instance | Historical/deceased relatives |
-| **Family only** | Logged-in users only | Most family members |
-| **Private** | Admins and Editors only | Sensitive situations, incomplete records |
+| **Family** | If they are deceased and their records are old enough | Everyone signed in |
+| **Private** | Never | Admins, Editors and Limited Editors, not Viewers |
 
-> **Tip:** The default privacy level for new persons is configurable in the application settings. See the [Configuration Guide](Configuration.md) for details.
+### The public tree
 
-Privacy settings affect what information is returned by the API. Viewers will not see Private persons on the tree canvas at all. Family-only persons are visible to anyone logged in but would be excluded from any public-facing exports.
+An Admin can turn on a read-only public tree under **Settings → Public Tree**. It is off by default. Visitors can then search it and read it at `/public` without an account.
+
+- It shows names, and births, christenings, marriages, divorces, deaths and burials that are more than 100 years old. The limit is adjustable. Each record is judged by itself, so a birth in 1890 can show while a death in 1950 does not.
+- It never shows people marked living or private, or any notes, sources, photos or stories.
+- Someone marked deceased is left off if they have no usable dates, or if no death, burial or cremation is recorded and they could have been born in the last 110 years.
+
+**Researching the gaps:** run a scan in **Tools → Tree Issues** and filter by *Public tree: no dates* or *Public tree: no death on record*. Adding the missing record takes the person off the list at the next scan.
+
+**If nothing can be found:** an Admin can edit the person and set **Public tree** to **Show**. This never publishes living or private people, or recent events.
 
 ---
 
@@ -441,7 +445,7 @@ Clicking any of these opens the Create New Person wizard with the relationship *
 
 4. **Upload photos early.** Attach photos to person records as you create them. The avatar photo helps everyone quickly identify who's who on the tree.
 
-5. **Use privacy settings proactively.** Mark living people as "Family only" or "Private" to protect their information.
+5. **Keep living status up to date.** People marked living never appear on the public tree. Mark anyone else who should stay off it as "Private".
 
 6. **Import first, refine later.** If you're migrating from another genealogy tool, import your GEDCOM file first, then use AFT's editing tools to clean up and enhance the data. See the [GEDCOM Import & Export Guide](GEDCOM-Import-Export.md).
 

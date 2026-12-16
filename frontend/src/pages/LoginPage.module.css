@@ -112,3 +112,13 @@
 .footer a:hover {
   text-decoration: underline;
 }
+
+/* #95: a way in for people without an account, kept apart from the two links
+   above, which are about having one. */
+.publicTree {
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--color-gray-200);
+  text-align: center;
+  font-size: var(--font-size-sm);
+}

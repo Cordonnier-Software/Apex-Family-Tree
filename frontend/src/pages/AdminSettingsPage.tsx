@@ -2,9 +2,10 @@ import { useState, useEffect, useCallback } from 'react';
 import Button from '@/components/Button/Button';
 import { Label, Input, Select } from '@/components/Form';
 import FormGroup from '@/components/Form/FormGroup';
+import PublicTreeSettings from '@/components/PublicTreeSettings/PublicTreeSettings';
 import styles from './AdminSettingsPage.module.css';
 
-type Tab = 'instance' | 'smtp' | 'ai' | 'features';
+type Tab = 'instance' | 'public-tree' | 'smtp' | 'ai' | 'features';
 
 const DEFAULT_NAME_FORMAT = '%t %f %m %s %x';
 const SAMPLE_NAME = {
@@ -354,6 +355,12 @@ function AdminSettingsPage() {
           Instance
         </button>
         <button
+          className={activeTab === 'public-tree' ? styles.tabActive : styles.tab}
+          onClick={() => { setActiveTab('public-tree'); clearMessages(); }}
+        >
+          Public Tree
+        </button>
+        <button
           className={activeTab === 'smtp' ? styles.tabActive : styles.tab}
           onClick={() => { setActiveTab('smtp'); clearMessages(); }}
         >
@@ -483,6 +490,14 @@ function AdminSettingsPage() {
             </div>
           </div>
         </>
+      )}
+
+      {activeTab === 'public-tree' && (
+        <PublicTreeSettings
+          accountRequestsOpen={allowRegistration}
+          onError={(message) => { setSuccess(''); setError(message); }}
+          onSuccess={(message) => { setError(''); setSuccess(message); }}
+        />
       )}
 
       {activeTab === 'smtp' && (

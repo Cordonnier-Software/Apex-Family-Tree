@@ -22,6 +22,7 @@ import { SettingsRepository } from '../repositories/SettingsRepository.js';
 import { createEmailService, composeMessage } from '../services/email.js';
 import { createNotificationService, emailChannel } from '../services/notifications.js';
 import { createLogger } from '../services/logger.js';
+import { getPublicTreeSettings } from '../services/publicTree/settings.js';
 
 export const authRouter = Router();
 const userRepo = new UserRepository();
@@ -172,9 +173,14 @@ authRouter.post('/reset-password', resetLimiter, async (req, res) => {
   }
 });
 
-// GET /api/auth/registration — whether the sign-up page may offer "request an account"
+/* GET /api/auth/registration — what the sign-in and sign-up pages may offer
+   besides signing in: "request an account", and the public tree (#95). */
 authRouter.get('/registration', (_req, res) => {
-  res.json({ selfRegistration: selfRegistrationOpen() });
+  const publicTree = getPublicTreeSettings();
+  res.json({
+    selfRegistration: selfRegistrationOpen(),
+    publicTree: publicTree.enabled && publicTree.login_link,
+  });
 });
 
 // POST /api/auth/setup — Create admin account (first-run only)

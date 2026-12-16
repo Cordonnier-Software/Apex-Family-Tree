@@ -5,13 +5,32 @@ export interface PublicTreeSettings {
   enabled: boolean;
   /** An event is public once it is more than this many years old. */
   years: number;
+  /** Heading of the public pages. Blank uses the instance name. */
+  title: string;
+  /** Offer the public tree on the sign-in page. */
+  login_link: boolean;
+  /** Invite visitors to request an account, when the instance takes requests. */
+  invite_requests: boolean;
 }
 
 export const DEFAULT_YEARS = 100;
 export const MIN_YEARS = 75;
 export const MAX_YEARS = 300;
+export const MAX_TITLE_LENGTH = 100;
 
-const KEYS = { enabled: 'public_tree_enabled', years: 'public_tree_years' } as const;
+const KEYS = {
+  enabled: 'public_tree_enabled',
+  years: 'public_tree_years',
+  title: 'public_tree_title',
+  login_link: 'public_tree_login_link',
+  invite_requests: 'public_tree_invite_requests',
+} as const satisfies Record<keyof PublicTreeSettings, string>;
+
+const FLAGS = {
+  enabled: 'Public tree: visible to people who are not signed in',
+  login_link: 'Public tree: linked from the sign-in page',
+  invite_requests: 'Public tree: visitors are invited to request an account',
+} as const;
 
 /** Written only through updatePublicTreeSettings, which checks them. */
 export const PUBLIC_TREE_SETTING_PREFIX = 'public_tree_';
@@ -31,7 +50,15 @@ export function getPublicTreeSettings(): PublicTreeSettings {
   return {
     enabled: repo.getSettingValue(KEYS.enabled) === 'true',
     years: isValidYears(years) ? years : DEFAULT_YEARS,
+    title: repo.getSettingValue(KEYS.title)?.trim() ?? '',
+    login_link: repo.getSettingValue(KEYS.login_link) !== 'false',
+    invite_requests: repo.getSettingValue(KEYS.invite_requests) !== 'false',
   };
+}
+
+/** The heading visitors see. */
+export function publicTreeTitle(settings: PublicTreeSettings): string {
+  return settings.title || new SettingsRepository().getSettingValue('instance_name')?.trim() || 'Family Tree';
 }
 
 export class InvalidPublicTreeSettingError extends Error {}
@@ -45,19 +72,30 @@ export function parseYears(value: unknown): number {
   return years;
 }
 
-export function updatePublicTreeSettings(input: { enabled?: unknown; years?: unknown }): PublicTreeSettings {
-  if (input.enabled !== undefined && typeof input.enabled !== 'boolean') {
-    throw new InvalidPublicTreeSettingError('"enabled" must be true or false');
-  }
+export function updatePublicTreeSettings(
+  input: Partial<Record<keyof PublicTreeSettings, unknown>>,
+): PublicTreeSettings {
   // Everything is checked before anything is written.
+  const flags = Object.keys(FLAGS) as (keyof typeof FLAGS)[];
+  for (const flag of flags) {
+    if (input[flag] !== undefined && typeof input[flag] !== 'boolean') {
+      throw new InvalidPublicTreeSettingError(`"${flag}" must be true or false`);
+    }
+  }
   const years = input.years === undefined ? undefined : parseYears(input.years);
+  if (input.title !== undefined && (typeof input.title !== 'string' || input.title.trim().length > MAX_TITLE_LENGTH)) {
+    throw new InvalidPublicTreeSettingError(`Title must be text of at most ${MAX_TITLE_LENGTH} characters`);
+  }
 
   const repo = new SettingsRepository();
+  for (const flag of flags) {
+    if (input[flag] !== undefined) repo.setSetting(KEYS[flag], String(input[flag]), 'boolean', FLAGS[flag]);
+  }
   if (years !== undefined) {
     repo.setSetting(KEYS.years, String(years), 'number', 'Public tree: an event is shown once it is more than this many years old');
   }
-  if (input.enabled !== undefined) {
-    repo.setSetting(KEYS.enabled, String(input.enabled), 'boolean', 'Public tree: visible to people who are not signed in');
+  if (input.title !== undefined) {
+    repo.setSetting(KEYS.title, (input.title as string).trim() || null, 'string', 'Public tree: heading of the public pages');
   }
   return getPublicTreeSettings();
 }

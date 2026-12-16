@@ -1393,7 +1393,7 @@ const PersonDetailPage: React.FC = () => {
                   {person.is_private === 1 ? (
                     <span className={styles.privateBadge}>Private</span>
                   ) : (
-                    <span className={styles.infoValue}>Public</span>
+                    <span className={styles.infoValue}>Family</span>
                   )}
                 </div>
 

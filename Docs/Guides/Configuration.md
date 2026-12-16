@@ -195,6 +195,18 @@ After logging in as an Admin, navigate to **Settings** (`/settings`) to configur
 | **Default privacy** | Default privacy level for newly created persons | Public |
 | **Default generations** | Number of generations shown on the tree canvas by default | 3 |
 
+### Public Tree Settings
+
+Under **Settings → Public Tree**. See [The public tree](Managing-Your-Tree.md#the-public-tree) for what visitors can see.
+
+| Setting | Description | Default |
+|---|---|---|
+| **Public tree is on** | Whether people who are not signed in can read the public tree at `/public` | Off |
+| **Show records more than this many years old** | A whole number from 75 to 300 | 100 |
+| **Title** | Heading of the public pages | The instance name |
+| **Link to it from the sign-in page** | Adds "Browse the public family tree" | On |
+| **Invite visitors to request an account** | Has no effect unless account requests are open | On |
+
 ### Session Settings
 
 | Setting | Description | Default |

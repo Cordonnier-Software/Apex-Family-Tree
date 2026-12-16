@@ -61,6 +61,8 @@ interface PersonDetail {
   sex: SexType;
   is_living: 0 | 1;
   is_private: 0 | 1;
+  /** On the public tree although its dates cannot settle it (#95). */
+  public_override?: 0 | 1;
   notes: string | null;
   displayName?: string | null;
   display_name: string | null;
@@ -253,7 +255,8 @@ const PersonEditModal: React.FC<PersonEditModalProps> = ({
     sex: SexType;
     is_living: '0' | '1';
     is_private: '0' | '1';
-  }>({ sex: 'U', is_living: '0', is_private: '0' });
+    public_override: '0' | '1';
+  }>({ sex: 'U', is_living: '0', is_private: '0', public_override: '0' });
   const [identityDirty, setIdentityDirty] = useState(false);
   const [identitySaving, setIdentitySaving] = useState(false);
   const [identitySaved, setIdentitySaved] = useState(false);
@@ -292,7 +295,7 @@ const PersonEditModal: React.FC<PersonEditModalProps> = ({
   const [addEventError, setAddEventError] = useState<string | null>(null);
 
   const { openModal } = useModal();
-  const { canCreate } = usePermissions();
+  const { canCreate, canAdmin } = usePermissions();
 
   // ── Notes ──
   const [notesValue, setNotesValue] = useState('');
@@ -322,6 +325,7 @@ const PersonEditModal: React.FC<PersonEditModalProps> = ({
       sex: p.sex,
       is_living: String(p.is_living) as '0' | '1',
       is_private: String(p.is_private) as '0' | '1',
+      public_override: p.public_override === 1 ? '1' : '0',
     });
     setNotesValue(p.notes ?? '');
     setIdentityDirty(false);
@@ -524,6 +528,8 @@ const PersonEditModal: React.FC<PersonEditModalProps> = ({
         sex: identityForm.sex,
         is_living: Number(identityForm.is_living),
         is_private: Number(identityForm.is_private),
+        // The server takes this from admins only.
+        ...(canAdmin ? { public_override: Number(identityForm.public_override) } : {}),
       };
       const res = await fetch(`/api/v1/people/${personId}`, {
         method: 'PUT',
@@ -997,10 +1003,31 @@ const PersonEditModal: React.FC<PersonEditModalProps> = ({
                 setIdentityDirty(true);
               }}
             >
-              <option value="0">Public</option>
+              <option value="0">Family</option>
               <option value="1">Private</option>
             </Select>
           </label>
+
+          {canAdmin && (
+            <label className={styles.formLabel}>
+              Public tree
+              <Select
+                value={identityForm.public_override}
+                aria-describedby="public-override-hint"
+                onChange={(e) => {
+                  setIdentityForm((f) => ({ ...f, public_override: e.target.value as '0' | '1' }));
+                  setIdentityDirty(true);
+                }}
+              >
+                <option value="0">Decide by dates</option>
+                <option value="1">Show</option>
+              </Select>
+              <span id="public-override-hint" className={styles.fieldHint}>
+                Show is for a deceased person with no usable dates or no death on record. Living and
+                private people, and recent events, stay hidden.
+              </span>
+            </label>
+          )}
 
           {person?.created_at && (
             <div className={styles.formLabel}>
