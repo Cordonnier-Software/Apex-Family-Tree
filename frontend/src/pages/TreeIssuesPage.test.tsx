@@ -106,4 +106,25 @@ describe('TreeIssuesPage', () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/tools/tree-issues/scan', expect.objectContaining({ method: 'POST' })));
   });
+
+  it('loads the next page after the ones already shown', async () => {
+    const second = { ...issueResponse.data[0], id: 'issue-2', title: 'Una Hollis has no usable dates', type: 'public_tree_no_dates' };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/summary')) return new Response(JSON.stringify(summaryResponse), { status: 200 });
+      const body = url.includes('cursor=issue-1')
+        ? { data: [second], next_cursor: null }
+        : { ...issueResponse, next_cursor: 'issue-1' };
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<TreeIssuesPage />, { wrapper: MemoryRouter });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+
+    expect(await screen.findByText('Una Hollis has no usable dates')).toBeInTheDocument();
+    expect(screen.getByText('John Doe has 2 active marriages')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('status=open') && String(url).includes('cursor=issue-1'))).toBe(true);
+  });
 });

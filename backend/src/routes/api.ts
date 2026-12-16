@@ -23,10 +23,15 @@ import { toolsRouter } from './tools.js';
 import { usersRouter } from './users.js';
 import { aiJobsRouter } from './aiJobs.js';
 import { intakeRouter } from './intake.js';
+import { publicRouter } from './public.js';
 
 const apiRouter = Router();
 
-// All v1 routes require authentication
+// The one exception, so it has to come first: the public tree (#95), which is
+// off until an admin turns it on and answers every path under it itself.
+apiRouter.use('/v1/public', publicRouter);
+
+// All other v1 routes require authentication
 apiRouter.use('/v1', requireAuth);
 // Then carry who is acting, for the audit layer. Must follow requireAuth: it
 // reads req.user, which requireAuth populates.

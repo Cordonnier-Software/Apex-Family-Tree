@@ -46,6 +46,8 @@ const TYPE_LABELS: Record<string, string> = {
   missing_core_person_data: 'Missing core data',
   unconnected_person: 'Unconnected person',
   unresolved_import_conflict: 'Import conflict',
+  public_tree_no_dates: 'Public tree: no dates',
+  public_tree_no_death_record: 'Public tree: no death on record',
 };
 
 function TreeIssuesSidebar() {
@@ -90,19 +92,25 @@ export default function TreeIssuesPage() {
   const [typeFilter, setTypeFilter] = useState('all');
   const [severityFilter, setSeverityFilter] = useState<IssueSeverity | 'all'>('all');
   const [dismissNotes, setDismissNotes] = useState<Record<string, string>>({});
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  const filterParams = useCallback(() => {
+    const params = new URLSearchParams();
+    if (statusFilter !== 'all') params.set('status', statusFilter);
+    if (typeFilter !== 'all') params.set('type', typeFilter);
+    if (severityFilter !== 'all') params.set('severity', severityFilter);
+    return params;
+  }, [severityFilter, statusFilter, typeFilter]);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams();
-      if (statusFilter !== 'all') params.set('status', statusFilter);
-      if (typeFilter !== 'all') params.set('type', typeFilter);
-      if (severityFilter !== 'all') params.set('severity', severityFilter);
+      const params = filterParams();
 
       const [summaryResponse, issuesResponse] = await Promise.all([
         fetch('/api/v1/tools/tree-issues/summary', { credentials: 'include' }),
@@ -113,14 +121,34 @@ export default function TreeIssuesPage() {
       if (!issuesResponse.ok) throw new Error('Failed to load tree issues');
 
       setSummary(await summaryResponse.json() as TreeIssueSummary);
-      const issueData = await issuesResponse.json() as { data: TreeIssue[] };
+      const issueData = await issuesResponse.json() as { data: TreeIssue[]; next_cursor: string | null };
       setIssues(issueData.data);
+      setNextCursor(issueData.next_cursor);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load tree issues');
     } finally {
       setLoading(false);
     }
-  }, [severityFilter, statusFilter, typeFilter]);
+  }, [filterParams]);
+
+  const loadMore = async () => {
+    if (!nextCursor) return;
+    setWorking(true);
+    setError(null);
+    try {
+      const params = filterParams();
+      params.set('cursor', nextCursor);
+      const response = await fetch(`/api/v1/tools/tree-issues?${params.toString()}`, { credentials: 'include' });
+      if (!response.ok) throw new Error('Failed to load more tree issues');
+      const page = await response.json() as { data: TreeIssue[]; next_cursor: string | null };
+      setIssues((current) => [...current, ...page.data]);
+      setNextCursor(page.next_cursor);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load more tree issues');
+    } finally {
+      setWorking(false);
+    }
+  };
 
   useEffect(() => {
     void loadData();
@@ -304,6 +332,13 @@ export default function TreeIssuesPage() {
                 </article>
               );
             })}
+            {nextCursor && (
+              <div className={styles.actions}>
+                <button type="button" onClick={() => void loadMore()} disabled={working}>
+                  Load more
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -942,6 +942,83 @@ Toggle a feature flag.
 }
 ```
 
+### `GET /api/v1/admin/public-tree`
+
+The public tree's settings, how many people they publish, and why the rest are hidden.
+Add `?years=90` to preview a different limit without saving it.
+
+**Response (200):**
+```json
+{
+  "settings": { "enabled": false, "years": 100 },
+  "stats": {
+    "years": 100, "total": 1000, "public": 600, "living": 250, "private": 10,
+    "recent": 80, "no_dates": 50, "no_death_record": 10
+  }
+}
+```
+
+`no_dates` and `no_death_record` are the people listed for research under **Tools → Tree Issues**.
+
+### `PUT /api/v1/admin/public-tree`
+
+**Request:** `{ "enabled": true, "years": 100 }`. Both are optional; `years` is a whole number from 75 to 300.
+The response is the same as for `GET`. Changes are written to the audit log. `PUT /api/v1/admin/settings` refuses these settings.
+
+---
+
+## Public Tree Endpoints
+
+The only `/api/v1` endpoints that need no sign-in. They answer `404` until an admin turns the public tree on
+(an admin who is signed in can read them before that), and are limited to 120 requests a minute per address.
+
+What they can return:
+
+- **People** marked neither living nor private, with at least one birth, christening, baptism, marriage, divorce,
+  death, burial or cremation more than `years` old. Someone with no death, burial or cremation on record is held
+  back until 110 years after their birth, or their oldest date if no birth is recorded.
+- **Events** of those types, each only once it is more than `years` old, with a date and a place (without any street
+  address). A marriage or divorce is left out if the other spouse is hidden.
+- **`public_override`**, set on a person by an admin through `PUT /api/v1/people/:id`, publishes someone who has no
+  usable dates or no death on record. It never publishes anyone living or private, or an event that is too recent.
+
+Notes, sources, media, stories and every other event type are never returned. Someone hidden gets the same `404` as
+someone who does not exist.
+
+### `GET /api/v1/public`
+
+`{ "years": 100, "people": 600 }`
+
+### `GET /api/v1/public/surnames`
+
+`{ "data": [{ "surname": "Hollis", "count": 41 }] }`, most common first.
+
+### `GET /api/v1/public/people`
+
+| Parameter | Description |
+|---|---|
+| `surname`, `given` | Matches from the start of any word, ignoring case and accents |
+| `place` | Matches any part of a place shown for the person |
+| `born_from`, `born_to` | Birth years, inclusive |
+| `page`, `limit` | Numbered pages; 25 to a page by default, 100 at most |
+
+**Response (200):**
+```json
+{
+  "data": [{
+    "id": "…", "name": "Henry Brandt", "lifespan": "b. 1890",
+    "birth": { "date": "4 Feb 1890", "place": "Reading, Pennsylvania" },
+    "death": null,
+    "spouses": [{ "id": "…", "name": "Ruth Mercer", "lifespan": "1892–1919" }]
+  }],
+  "page": 1, "total_pages": 1, "total_count": 1
+}
+```
+
+### `GET /api/v1/public/people/:id`
+
+One person: `id`, `name`, `lifespan`, `surname`, `events`, `parents` (with `siblings`) and `unions` (with `children`).
+
 ---
 
 ## User Registration Endpoint

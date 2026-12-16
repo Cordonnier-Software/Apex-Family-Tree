@@ -31,6 +31,7 @@ const exportData = (dateEnd: string | null): ExportData => ({
       sex: 'M',
       is_living: 0,
       is_private: 0,
+      public_override: 0,
       gedcom_id: '@I1@',
       notes: null,
       display_name: 'Raymond LeFort',

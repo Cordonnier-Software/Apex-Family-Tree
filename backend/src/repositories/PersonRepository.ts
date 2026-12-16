@@ -638,7 +638,7 @@ export class PersonRepository extends BaseRepository {
     return created;
   }
 
-  update(id: string, data: Partial<Pick<Person, 'sex' | 'is_living' | 'is_private' | 'notes' | 'display_name'>>): Person | undefined {
+  update(id: string, data: Partial<Pick<Person, 'sex' | 'is_living' | 'is_private' | 'public_override' | 'notes' | 'display_name'>>): Person | undefined {
     const fields: string[] = [];
     const values: unknown[] = [];
 

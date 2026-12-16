@@ -50,6 +50,8 @@ export interface Person {
   sex: 'M' | 'F' | 'X' | 'U';
   is_living: number; // SQLite boolean
   is_private: number;
+  /** Admin-set: on the public tree although its dates cannot settle it (#95). */
+  public_override: number;
   gedcom_id: string | null;
   notes: string | null;
   display_name: string | null; // Per-person name format override

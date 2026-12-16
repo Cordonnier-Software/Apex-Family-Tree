@@ -19,6 +19,7 @@ function createSchema() {
       sex TEXT,
       is_living INTEGER,
       is_private INTEGER,
+      public_override INTEGER NOT NULL DEFAULT 0,
       gedcom_id TEXT,
       notes TEXT,
       display_name TEXT,
@@ -46,6 +47,7 @@ function createSchema() {
     CREATE TABLE events (
       id TEXT PRIMARY KEY,
       person_id TEXT,
+      family_id TEXT,
       event_type TEXT,
       event_date TEXT,
       event_date_qualifier TEXT,
@@ -98,6 +100,7 @@ function createSchema() {
     );
 
     CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE archive_objects (id TEXT PRIMARY KEY, privacy_level TEXT);
 
     CREATE TABLE data_quality_issues (
       id TEXT PRIMARY KEY,
@@ -254,5 +257,86 @@ describe('tree issue scanner', () => {
     expect(summary.bySeverity.high).toBeGreaterThanOrEqual(1);
     expect(summary.byType.multiple_active_marriages).toBe(1);
     expect(summary.lastScanAt).toEqual(expect.any(String));
+  });
+
+  /* Marriage events belong to the family, with no person_id. The scan read them
+     as a person's and failed outright on any tree that had one. */
+  it('accepts a marriage event held by the family', () => {
+    db.exec(`
+      INSERT INTO events (id, family_id, event_type, event_date, event_date_sort_key)
+      VALUES ('marriage-fam-d', 'fam-d', 'marriage', '1 JAN 2010', 20100101);
+    `);
+    scanTreeIssues();
+
+    const marriages = listTreeIssues({ limit: 200 }).data;
+    expect(marriages.filter((issue) => issue.type === 'marriage_event_without_family').map((issue) => issue.primary_entity_id))
+      .toEqual(['p7']);
+    expect(marriages.filter((issue) => issue.type === 'family_without_marriage_event').map((issue) => issue.primary_entity_id))
+      .not.toContain('fam-d');
+  });
+
+  it('pages through every issue once, in order', () => {
+    scanTreeIssues();
+    const all = listTreeIssues({ limit: 200 }).data.map((issue) => issue.id);
+    expect(all.length).toBeGreaterThan(6);
+
+    const paged: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = listTreeIssues({ limit: 2, cursor });
+      paged.push(...page.data.map((issue) => issue.id));
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor);
+
+    expect(paged).toEqual(all);
+  });
+});
+
+describe('public tree research list (#95)', () => {
+  const research = (status: 'open' | 'resolved' | 'dismissed') =>
+    listTreeIssues({ status, limit: 200 }).data
+      .filter((issue) => issue.type.startsWith('public_tree_'))
+      .map((issue) => `${issue.type}:${issue.primary_entity_id}`)
+      .sort();
+
+  beforeEach(() => {
+    insertPerson('undated', 'Una Dated', 0);
+    insertPerson('undying', 'Una Dying', 0);
+    const born = new Date().getFullYear() - 105;
+    db.prepare(`
+      INSERT INTO events (id, person_id, event_type, event_date, event_date_sort_key)
+      VALUES ('birth-undying', 'undying', 'birth', ?, ?)
+    `).run(String(born), born * 10000);
+  });
+
+  it('lists deceased people with nothing to judge by, and nobody living', () => {
+    scanTreeIssues();
+    // p6 is the nameless deceased person in the fixture; p4 has a death in 2020.
+    expect(research('open')).toEqual([
+      'public_tree_no_dates:p6',
+      'public_tree_no_dates:undated',
+      'public_tree_no_death_record:undying',
+    ]);
+  });
+
+  it('drops someone once the record is found or an admin publishes them', () => {
+    scanTreeIssues();
+    db.exec(`
+      UPDATE persons SET public_override = 1 WHERE id = 'undated';
+      INSERT INTO events (id, person_id, event_type) VALUES ('death-undying', 'undying', 'death');
+    `);
+    scanTreeIssues();
+
+    expect(research('open')).toEqual(['public_tree_no_dates:p6']);
+    expect(research('resolved')).toEqual(['public_tree_no_dates:undated', 'public_tree_no_death_record:undying']);
+  });
+
+  it('keeps a dismissal, and its note, across scans', () => {
+    scanTreeIssues();
+    const issue = listTreeIssues({ type: 'public_tree_no_dates', limit: 200 }).data
+      .find((row) => row.primary_entity_id === 'undated')!;
+    updateTreeIssue(issue.id, { status: 'dismissed', note: 'Searched the parish register, nothing.' });
+    scanTreeIssues();
+    expect(research('dismissed')).toEqual(['public_tree_no_dates:undated']);
   });
 });
