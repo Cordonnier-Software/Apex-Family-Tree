@@ -73,8 +73,8 @@ services:
     environment:
       - NODE_ENV=${NODE_ENV:-production}
       - PORT=3000
-      - APP_SECRET=${APP_SECRET:-change-me-to-a-random-secret}
-      - JWT_SECRET=${JWT_SECRET:-change-me-to-another-random-secret}
+      - APP_SECRET=${APP_SECRET:?Set APP_SECRET in .env}
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in .env}
       - JWT_ACCESS_EXPIRY=${JWT_ACCESS_EXPIRY:-15m}
       - JWT_REFRESH_EXPIRY=${JWT_REFRESH_EXPIRY:-7d}
       - LOG_LEVEL=${LOG_LEVEL:-info}
@@ -97,7 +97,7 @@ Start the application:
 docker compose up -d
 ```
 
-> ⚠️ **Always generate unique, random values** for `APP_SECRET` and `JWT_SECRET`. Never use the placeholder defaults in production.
+> ⚠️ **Always generate unique, random values** for `APP_SECRET` and `JWT_SECRET`. The server refuses to start in production while either is missing or still one of the example values.
 
 ---
 

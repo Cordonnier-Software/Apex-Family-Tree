@@ -20,11 +20,12 @@ Environment variables are set in your `.env` file or directly in the `environmen
 
 | Variable | Type | Default | Required | Description |
 |---|---|---|---|---|
-| `APP_SECRET` | String | — | **Yes** | Encryption key used to encrypt sensitive data stored in the database (e.g., SMTP passwords). Must be at least 32 characters. If not set, features requiring encryption (like SMTP) are disabled with a warning. |
-| `JWT_SECRET` | String | — | **Yes** | Secret key used to sign JWT authentication tokens. Must be at least 32 characters. Changing this will invalidate all existing user sessions. |
+| `APP_SECRET` | String | — | **Yes** | Encryption key used to encrypt sensitive data stored in the database (e.g., SMTP passwords). Use at least 32 characters. In production the server refuses to start if it is missing or still an example value. |
+| `JWT_SECRET` | String | — | **Yes** | Secret key used to sign JWT authentication tokens. Use at least 32 characters. In production the server refuses to start if it is missing or still an example value. Changing this signs everyone out. |
 | `JWT_ACCESS_EXPIRY` | String | `15m` | No | How long an access token is valid. Uses shorthand notation: `15m` = 15 minutes, `1h` = 1 hour. Shorter values are more secure but require more frequent token refreshes. |
 | `JWT_REFRESH_EXPIRY` | String | `7d` | No | How long a refresh token is valid. Uses shorthand notation: `7d` = 7 days, `30d` = 30 days. This controls how long a user stays logged in without re-authenticating. |
 | `COOKIE_SECURE` | Boolean | `false` | No | When `true`, JWT cookies are sent only over HTTPS. Set to `true` in production when using a reverse proxy with TLS. Leave `false` for local/HTTP-only setups. |
+| `TRUSTED_PROXIES` | String | loopback and private networks | No | Connections whose `X-Forwarded-For` and `CF-Connecting-IP` headers are believed, as addresses or CIDR ranges separated by commas. Sign-in limits and the audit log use the address found this way. See [Trusted proxies](#trusted-proxies). |
 
 Generate secure random values with:
 
@@ -34,7 +35,18 @@ openssl rand -hex 32
 
 > **Warning:** Never commit `APP_SECRET` or `JWT_SECRET` to version control. Keep them in your `.env` file and ensure `.env` is in your `.gitignore`.
 
+> **Warning:** Give every instance its own `JWT_SECRET`. An admin token signed by one instance is accepted by any other that shares the secret, so a test instance must not reuse the production value.
+
 > **Warning:** If you lose your `APP_SECRET`, any encrypted settings (like SMTP passwords) will become unreadable. You'll need to re-enter them in the application settings after setting a new secret.
+
+#### Trusted proxies
+
+Behind a reverse proxy or tunnel, every connection comes from the proxy, and the visitor's address is only in a header. AFT believes those headers only from the addresses in `TRUSTED_PROXIES`.
+
+- **Default:** loopback and private networks. This suits a proxy or tunnel on the same machine or Docker network. Somebody connecting straight from the internet cannot fake their address.
+- **Narrower:** devices on your home network are also on a private network, so they could fake an address by connecting to the published port directly. To prevent that, list only the proxy's network, such as `172.18.0.0/16`, or publish the port on loopback only (`127.0.0.1:3000:3000`).
+- **Cloudflare connecting straight to your server, without a tunnel:** list [Cloudflare's ranges](https://www.cloudflare.com/ips/).
+- **No proxy at all:** use `none`.
 
 ### File Permissions
 
@@ -107,6 +119,10 @@ JWT_REFRESH_EXPIRY=7d
 # --- Cookie Security ---
 # Set to true when behind a TLS reverse proxy
 COOKIE_SECURE=false
+
+# --- Proxy (optional) ---
+# Who may say which address a visitor has. Default: private networks
+# TRUSTED_PROXIES=172.18.0.0/16
 
 # --- Timezone ---
 TZ=UTC
