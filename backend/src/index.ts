@@ -1,7 +1,5 @@
 import 'dotenv/config';
 import express from 'express';
-import cors from 'cors';
-import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 import fs from 'fs';
@@ -20,15 +18,26 @@ import { pruneExpiredTokens } from './services/tokenPruning.js';
 import { sweepOrphanedAiJobs } from './services/aiJobs.js';
 import { sweepOrphanedIntakeItems } from './services/intake/sweep.js';
 import { firstRunCheck } from './middleware/firstRun.js';
+import { inlineScriptsIn, securityHeaders } from './middleware/securityHeaders.js';
+import { PREFILL_SCRIPT } from './services/publicTree/pages.js';
+import { checkSecrets } from './services/secrets.js';
+import { APP_VERSION } from './services/version.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const logger = createLogger();
 
+const isProduction = process.env.NODE_ENV === 'production';
+const frontendDist = path.join(__dirname, '../../frontend/dist');
+const indexHtml = path.join(frontendDist, 'index.html');
+
 // Middleware
-app.use(helmet({ contentSecurityPolicy: false }));
-app.use(cors());
+app.use(securityHeaders([
+  PREFILL_SCRIPT,
+  // Read from the built page, so the policy always matches what is served.
+  ...(isProduction && fs.existsSync(indexHtml) ? inlineScriptsIn(fs.readFileSync(indexHtml, 'utf8')) : []),
+]));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
@@ -41,10 +50,9 @@ app.use('/api/auth', authRouter);
 app.use('/api', apiRouter);
 
 // Serve frontend static files in production
-if (process.env.NODE_ENV === 'production') {
-  const frontendDist = path.join(__dirname, '../../frontend/dist');
+if (isProduction) {
   // The public tree's pages (#95), robots.txt and the sitemap.
-  app.use(createPublicPagesRouter(() => fs.readFileSync(path.join(frontendDist, 'index.html'), 'utf8')));
+  app.use(createPublicPagesRouter(() => fs.readFileSync(indexHtml, 'utf8')));
 
   // Hashed assets (e.g. /assets/PeoplePage-abc123.js) are safe to cache long-term.
   // index.html must never be cached — it references those hashed filenames and must
@@ -61,13 +69,23 @@ if (process.env.NODE_ENV === 'production') {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     // Everything but the public tree is for members.
     res.setHeader('X-Robots-Tag', 'noindex');
-    res.sendFile(path.join(frontendDist, 'index.html'));
+    res.sendFile(indexHtml);
   });
 }
 
 // Initialize and start
 async function start() {
   try {
+    // Before anything is opened or written: with a known JWT_SECRET, anybody
+    // can sign themselves in as an admin.
+    const secrets = checkSecrets(process.env);
+    for (const warning of secrets.warnings) logger.warn(`${warning}. Use: openssl rand -hex 32`);
+    if (secrets.errors.length > 0) {
+      for (const error of secrets.errors) logger.error(error);
+      logger.error('Refusing to start. Set each to its own value from: openssl rand -hex 32');
+      process.exit(1);
+    }
+
     initializeDataDirectories(logger);
 
     const db = initializeDatabase(logger);
@@ -112,7 +130,7 @@ async function start() {
     // After this boot's backups exist, so they count towards their own caps.
     applyRetentionPolicy(logger);
 
-    logger.info(`Starting AFT server on port ${PORT}`);
+    logger.info(`Starting AFT server v${APP_VERSION} on port ${PORT}`);
     app.listen(PORT, '0.0.0.0', () => {
       logger.info(`AFT server running at http://0.0.0.0:${PORT}`);
 

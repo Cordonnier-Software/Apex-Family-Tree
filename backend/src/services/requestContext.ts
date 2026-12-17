@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import type { Request, Response, NextFunction } from 'express';
+import { parseTrustedProxies, resolveClientIp } from './proxyTrust.js';
 
 /**
  * Who is behind the write currently being performed, and where from.
@@ -19,6 +20,7 @@ export interface RequestContext {
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();
+const trustedProxies = parseTrustedProxies(process.env.TRUSTED_PROXIES);
 
 export function getRequestContext(): RequestContext | undefined {
   return storage.getStore();
@@ -45,22 +47,21 @@ export function runWithFlags<T>(flags: Partial<RequestContext>, fn: () => T): T 
 /**
  * The caller's address, as best it can be known.
  *
- * Everything arrives through the cloudflared container, so `req.ip` is always
- * the tunnel and never the visitor. Cloudflare sets `cf-connecting-ip` and the
- * tunnel overwrites any value a client tried to send, so it is trustworthy for
- * traffic that came that way -- but the health-check port is reachable on the
- * LAN, where the header could be set by hand. Treat a recorded address as a
- * hint, never as proof of who did something.
+ * Behind a tunnel or reverse proxy the connection is always the proxy's, so
+ * the visitor has to be read from a header. Headers are believed only from the
+ * addresses in TRUSTED_PROXIES; see proxyTrust.ts. By default that includes the
+ * home network, where somebody could still set one by hand. Treat a recorded
+ * address as a hint, never as proof of who did something.
  *
  * Exported because the rate limiter buckets by the same value. If the two
  * disagreed about who a caller is, a limit could be charged to one party and
  * recorded against another.
  */
 export function clientIp(req: Request): string | null {
-  const forwarded = req.headers['cf-connecting-ip'] ?? req.headers['x-forwarded-for'];
-  const header = Array.isArray(forwarded) ? forwarded[0] : forwarded;
-  const first = header?.split(',')[0]?.trim();
-  return first || req.ip || null;
+  return resolveClientIp(req.socket.remoteAddress, {
+    forwardedFor: req.get('x-forwarded-for'),
+    cfConnectingIp: req.get('cf-connecting-ip'),
+  }, trustedProxies);
 }
 
 /** Mounted after requireAuth, so req.user is populated. */

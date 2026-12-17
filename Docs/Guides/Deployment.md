@@ -105,8 +105,8 @@ On first launch, you'll be guided through the **Admin Setup Wizard** to create y
 |---|---|---|---|
 | `PORT` | `3000` | No | Host port that maps to the container's port 3000 |
 | `NODE_ENV` | `production` | No | Application environment (`production` or `development`) |
-| `APP_SECRET` | — | **Yes** | Encryption key for sensitive data (SMTP passwords). Min 32 characters. If not set, SMTP features are disabled. |
-| `JWT_SECRET` | — | **Yes** | Secret key for signing JWT authentication tokens. Min 32 characters. |
+| `APP_SECRET` | — | **Yes** | Encryption key for sensitive data (SMTP passwords). Min 32 characters. The server does not start without it. |
+| `JWT_SECRET` | — | **Yes** | Secret key for signing JWT authentication tokens. Min 32 characters, and different for every instance. The server does not start without it. |
 | `PUID` | `1000` | No | User ID for file ownership inside the container |
 | `PGID` | `1000` | No | Group ID for file ownership inside the container |
 | `UMASK` | `0022` | No | File creation permission mask |
@@ -164,6 +164,8 @@ This directory contains everything AFT needs to preserve across container restar
 ## Reverse Proxy Setup
 
 If you want to access AFT through a custom domain with HTTPS (recommended for security), set up a reverse proxy in front of the container.
+
+Set `COOKIE_SECURE=true` once AFT is served over HTTPS. If the proxy is not on the same machine or a private network, also set [`TRUSTED_PROXIES`](Configuration.md#trusted-proxies).
 
 ### Nginx
 
@@ -352,7 +354,7 @@ docker compose logs apexfamily
 **Common causes:**
 - Port 3000 is already in use — Change `PORT` in your `.env` file
 - Permission issues with `.data/` — Make sure the directory exists and is writable. Check `PUID`/`PGID` values
-- Missing secrets — Ensure `APP_SECRET` and `JWT_SECRET` are set in your `.env` file
+- Missing secrets — Ensure `APP_SECRET` and `JWT_SECRET` are set in your `.env` file. The server also refuses to start while either is still an example value; the log says which
 
 ### "Cannot connect" in the browser
 

@@ -1,4 +1,4 @@
-import { html, type Html } from '../../utils/html.js';
+import { Html, html } from '../../utils/html.js';
 import type { PublicEvent, PublicPerson, PublicPersonSummary, PublicTreeIndex } from './index.js';
 import type { PublicSearchPage } from './query.js';
 
@@ -113,6 +113,9 @@ ${found.page < found.total_pages && html`<a href="${address(found.page + 1)}" re
   };
 }
 
+/** Allowed by hash in the Content-Security-Policy, so both read it from here. */
+export const PREFILL_SCRIPT = "document.documentElement.classList.add('js')";
+
 const TITLE = /<title>[^<]*<\/title>/;
 const ROOT = '<div id="root"></div>';
 
@@ -132,7 +135,7 @@ export function fillTemplate(template: string, site: Site, page: FilledPage, ori
     ${url && html`<meta property="og:url" content="${url}" />
     <link rel="canonical" href="${url}" />`}
     <!-- The app is about to draw this page itself; do not flash the plain one first. -->
-    <script>document.documentElement.classList.add('js')</script>
+    <script>${new Html(PREFILL_SCRIPT)}</script>
     <style>.js [data-prefilled] { display: none }</style>`;
   // Functions, because a "$&" in somebody's name means something to replace().
   return template

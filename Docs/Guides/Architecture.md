@@ -106,7 +106,7 @@ Route guards are implemented via `<ProtectedRoute>` and `<AdminRoute>` wrapper c
 | Database | better-sqlite3 (synchronous SQLite) |
 | Auth | jsonwebtoken + argon2 |
 | File Uploads | multer |
-| Security | helmet, cors, cookie-parser |
+| Security | helmet, cookie-parser |
 | Logging | morgan + custom logger |
 
 ### Layered Architecture
@@ -116,7 +116,7 @@ HTTP Request
     │
     ▼
 ┌─────────────┐
-│  Middleware  │  helmet, cors, json, cookies, morgan, firstRun, auth
+│  Middleware  │  helmet, json, cookies, morgan, firstRun, auth
 └──────┬──────┘
        ▼
 ┌─────────────┐
@@ -140,13 +140,12 @@ HTTP Request
 
 Applied in order in `index.ts`:
 
-1. **helmet** — Security headers (CSP disabled for frontend compatibility)
-2. **cors** — Cross-origin resource sharing
-3. **express.json** — JSON body parsing (10 MB limit)
-4. **express.urlencoded** — URL-encoded body parsing
-5. **cookie-parser** — Cookie parsing for JWT tokens
-6. **morgan** — HTTP request logging
-7. **firstRunCheck** — Blocks all requests except `/api/auth/setup` and `/api/health` until an admin exists
+1. **securityHeaders** — Helmet, with a Content-Security-Policy that runs only the app's own scripts; inline ones are allowed by hash
+2. **express.json** — JSON body parsing (10 MB limit)
+3. **express.urlencoded** — URL-encoded body parsing
+4. **cookie-parser** — Cookie parsing for JWT tokens
+5. **morgan** — HTTP request logging
+6. **firstRunCheck** — Blocks all requests except `/api/auth/setup` and `/api/health` until an admin exists
 
 Route-level middleware:
 - **requireAuth** — Verifies JWT access token from cookies

@@ -85,7 +85,7 @@ PGID=1000
 docker compose up -d
 ```
 
-> ⚠️ **Always generate unique random values for `APP_SECRET` and `JWT_SECRET`.** Never use placeholder defaults in production.
+> ⚠️ **Always generate unique random values for `APP_SECRET` and `JWT_SECRET`.** The server refuses to start in production while either is missing or still an example value.
 
 ---
 
@@ -113,6 +113,7 @@ docker compose up -d
 | `JWT_ACCESS_EXPIRY` | `15m` | Access token lifetime |
 | `JWT_REFRESH_EXPIRY` | `7d` | Refresh token lifetime (controls session length) |
 | `COOKIE_SECURE` | `false` | Set `true` when behind a TLS reverse proxy |
+| `TRUSTED_PROXIES` | private networks | Addresses or CIDR ranges whose `X-Forwarded-For` and `CF-Connecting-IP` headers are believed |
 
 ### File Permissions
 
