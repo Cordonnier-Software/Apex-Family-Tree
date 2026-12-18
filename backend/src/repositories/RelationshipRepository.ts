@@ -30,6 +30,11 @@ export class RelationshipRepository extends BaseRepository {
    * Genealogy types are excluded: parent/child and spouse links are produced by
    * the tree and family-union flows, not by hand-connecting two archive objects,
    * and offering them here would invite relationships the tree cannot render.
+   *
+   * Companion links (an animal and its keeper, #50) are excluded for a
+   * different reason: each needs exactly one keeper, a person OR a household,
+   * which the role contract alone cannot say. /api/v1/animals enforces it, so
+   * those links are made there.
    */
   findConnectableTypes(): ConnectableRelationshipType[] {
     const types = this.db.prepare(
@@ -37,7 +42,7 @@ export class RelationshipRepository extends BaseRepository {
       // already recorded against them remain readable, but they are not
       // offered for new connections — see 060 and belongs_to_collection.
       `SELECT * FROM relationship_types
-       WHERE (category IS NULL OR category != 'genealogy')
+       WHERE (category IS NULL OR category NOT IN ('genealogy', 'companion'))
          AND is_active = 1
        ORDER BY category ASC, sort_order ASC, name ASC`,
     ).all() as RelationshipType[];
@@ -99,6 +104,12 @@ export class RelationshipRepository extends BaseRepository {
   findObjectType(objectId: string): string | undefined {
     const row = this.db.prepare('SELECT object_type FROM archive_objects WHERE id = ? AND is_deleted = 0').get(objectId) as { object_type: string } | undefined;
     return row?.object_type;
+  }
+
+  /** The relationship type of a relationship object, or undefined. */
+  findTypeIdOf(relationshipId: string): string | undefined {
+    const row = this.db.prepare('SELECT relationship_type_id FROM relationships WHERE id = ?').get(relationshipId) as { relationship_type_id: string } | undefined;
+    return row?.relationship_type_id;
   }
 
   create(data: CreateRelationshipInput & { relationship_type_id: string; title: string }): RelationshipRecord {

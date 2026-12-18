@@ -19,6 +19,7 @@ const ROUTES: Record<string, string> = {
   claim: '/claims',
   story: '/stories',
   source: '/sources',
+  animal: '/animals',
 };
 
 export function objectPath(type: string, id: string): string {

@@ -35,6 +35,7 @@ function seedDB(database: Database.Database) {
     CREATE TABLE collections (id TEXT PRIMARY KEY, description TEXT);
     CREATE TABLE claims (id TEXT PRIMARY KEY, statement TEXT, notes TEXT, status TEXT);
     CREATE TABLE events (id TEXT PRIMARY KEY, event_type TEXT, event_date TEXT, event_place TEXT, plot TEXT, description TEXT);
+    CREATE TABLE animals (id TEXT PRIMARY KEY, species TEXT, breed TEXT, description TEXT);
     CREATE TABLE tags (id TEXT PRIMARY KEY, name TEXT NOT NULL);
     CREATE TABLE object_tags (id TEXT PRIMARY KEY, object_id TEXT NOT NULL, tag_id TEXT NOT NULL);
     CREATE VIRTUAL TABLE archive_search USING fts5(

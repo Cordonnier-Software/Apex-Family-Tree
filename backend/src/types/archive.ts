@@ -6,7 +6,8 @@ export type ArchiveObjectType =
   | 'story'
   | 'collection'
   | 'claim'
-  | 'relationship';
+  | 'relationship'
+  | 'animal';
 
 export type ArchivePrivacyLevel = 'public' | 'family' | 'private' | 'restricted';
 

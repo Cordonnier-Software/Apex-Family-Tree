@@ -23,12 +23,31 @@ export class RelationshipService {
 
     const roles = this.repository.findTypeRoles(relationshipType.id);
     this.validateMembers(data.members, roles);
+    if (relationshipType.code === 'companion_of') this.validateCompanion(data.members);
 
     return this.repository.create({
       ...data,
       relationship_type_id: relationshipType.id,
       title: data.label?.trim() || relationshipType.name,
     });
+  }
+
+  /**
+   * companion_of (#50) needs exactly one keeper, a person OR a household. The
+   * role contract cannot say that -- it allows one of each -- and it accepts
+   * any 'relationship' object where only a family union is a household. Both
+   * rules live here, so every route that creates relationships gets them.
+   */
+  private validateCompanion(members: CreateRelationshipInput['members']): void {
+    const keepers = members.filter(member => member.role === 'keeper');
+    if (keepers.length !== 1) {
+      throw new RelationshipValidationError('companion_of requires exactly one keeper');
+    }
+    const keeper = keepers[0];
+    if (this.repository.findObjectType(keeper.object_id) === 'relationship'
+      && this.repository.findTypeIdOf(keeper.object_id) !== 'rel_type_family_union') {
+      throw new RelationshipValidationError('a relationship keeper must be a family union');
+    }
   }
 
   private validateMembers(members: CreateRelationshipInput['members'], roles: RelationshipTypeRole[]): void {
