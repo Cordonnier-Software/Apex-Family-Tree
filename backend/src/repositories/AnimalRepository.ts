@@ -7,6 +7,7 @@ import type {
   AnimalDetail,
   AnimalKeeper,
   AnimalRecord,
+  AnimalTimelineEntry,
   CompanionEntry,
   CreateAnimalInput,
   HouseholdCompanions,
@@ -139,13 +140,97 @@ export class AnimalRepository extends BaseRepository {
   findDetail(id: string): AnimalDetail | undefined {
     const animal = this.findById(id);
     if (!animal) return undefined;
+    const keepers = this.findKeepers(id);
     return {
       ...animal,
-      keepers: this.findKeepers(id),
+      keepers,
       connected_objects: this.relationships
         .findConnectedObjects(id)
         .filter((c) => c.relationship_type_code !== 'companion_of'),
+      timeline: this.buildTimeline(animal, keepers),
     };
+  }
+
+  /**
+   * The animal's life, assembled from dates the archive already holds: its
+   * own birth and death, the start and end of each stint with a keeper, and
+   * the dates of photos it appears in and stories about it. Nothing here is
+   * stored, so there is nothing to fall out of step; a vet visit or a show
+   * win belongs in a story, which then appears here by its date.
+   */
+  private buildTimeline(animal: AnimalRecord, keepers: AnimalKeeper[]): AnimalTimelineEntry[] {
+    const entries: AnimalTimelineEntry[] = [];
+    const add = (entry: Omit<AnimalTimelineEntry, 'object_id' | 'object_type'> & Partial<AnimalTimelineEntry>) =>
+      entries.push({ object_id: null, object_type: null, ...entry });
+
+    if (animal.birth_date_start && animal.birth_date_text) {
+      add({ kind: 'birth', date: animal.birth_date_start, date_text: animal.birth_date_text, label: 'Born', source: 'record' });
+    }
+    if (animal.death_date_start && animal.death_date_text) {
+      add({ kind: 'death', date: animal.death_date_start, date_text: animal.death_date_text, label: 'Died', source: 'record' });
+    }
+
+    const starts = new Set(keepers.map((k) => k.date_start).filter(Boolean));
+    for (const keeper of keepers) {
+      const who = keeper.keeper_type === 'household' ? `the ${keeper.keeper_title} household` : keeper.keeper_title;
+      if (keeper.date_start && keeper.from_text) {
+        add({
+          kind: 'keeper_start', date: keeper.date_start, date_text: keeper.from_text,
+          label: `Came to live with ${who}`, source: 'keeper_link', object_id: keeper.keeper_id,
+          object_type: keeper.keeper_type === 'household' ? 'family' : 'person',
+        });
+      }
+      /* An end that is the animal's death, or the start of its next home, is
+         already on the timeline as that; saying "left" as well reads as a
+         separate event. */
+      if (keeper.date_end && keeper.to_text
+        && keeper.date_end !== animal.death_date_start && !starts.has(keeper.date_end)) {
+        add({
+          kind: 'keeper_end', date: keeper.date_end, date_text: keeper.to_text,
+          label: `Left ${who}`, source: 'keeper_link', object_id: keeper.keeper_id,
+          object_type: keeper.keeper_type === 'household' ? 'family' : 'person',
+        });
+      }
+    }
+
+    const dated = this.db.prepare(
+      `SELECT ao.id, ao.object_type, ao.title, rt.code,
+              COALESCE(a.original_date_start, s.date_start) AS date_start,
+              COALESCE(a.original_date_text, s.date_text) AS date_text
+       FROM relationship_members self
+       INNER JOIN relationships r ON r.id = self.relationship_id
+       INNER JOIN archive_objects rao ON rao.id = r.id AND rao.is_deleted = 0
+       INNER JOIN relationship_types rt ON rt.id = r.relationship_type_id AND rt.code IN ('appears_in', 'describes')
+       INNER JOIN relationship_members other ON other.relationship_id = r.id AND other.object_id != self.object_id
+       INNER JOIN archive_objects ao ON ao.id = other.object_id AND ao.is_deleted = 0
+       LEFT JOIN artifacts a ON a.id = ao.id AND rt.code = 'appears_in'
+       LEFT JOIN stories s ON s.id = ao.id AND rt.code = 'describes'
+       WHERE self.object_id = ?
+         AND COALESCE(a.original_date_start, s.date_start, a.original_date_text, s.date_text) IS NOT NULL`,
+    ).all(animal.id) as { id: string; object_type: string; title: string; code: string; date_start: string | null; date_text: string | null }[];
+    const seen = new Set<string>();
+    for (const row of dated) {
+      if (seen.has(row.id)) continue;
+      /* Most photos and stories hold only the date as typed (the story form
+         has no start field, and 527 of the archive's dated artifacts carry
+         text alone), so the start is derived from it when it is missing. */
+      const start = row.date_start ?? deriveArchiveDate(row.date_text).start;
+      if (!start) continue;
+      seen.add(row.id);
+      row.date_start = start;
+      row.date_text = row.date_text ?? start;
+      const photo = row.code === 'appears_in';
+      add({
+        kind: photo ? 'photo' : 'story', date: start, date_text: row.date_text,
+        label: photo ? `Photo: ${row.title}` : `Story: ${row.title}`, source: photo ? 'photo' : 'story',
+        object_id: row.id, object_type: row.object_type,
+      });
+    }
+
+    const rank: Record<AnimalTimelineEntry['kind'], number> = {
+      birth: 0, keeper_start: 1, photo: 2, story: 2, keeper_end: 3, death: 4,
+    };
+    return entries.sort((a, b) => a.date.localeCompare(b.date) || rank[a.kind] - rank[b.kind]);
   }
 
   findAll(options?: { limit?: number; cursor?: string; search?: string }): { data: AnimalRecord[]; next_cursor: string | null; total_count: number } {
@@ -387,17 +472,29 @@ export class AnimalRepository extends BaseRepository {
 
     const entries = this.entriesFor([personId, ...households.map((h) => h.family_id)]);
 
+    /* Every household is returned, pets or not: the Add pet dialog offers
+       them from this list, and a household with no pets yet is exactly the
+       one someone is about to add the first pet to. */
+    const titleOf = this.db.prepare(
+      `SELECT COALESCE(NULLIF(TRIM(COALESCE(s1.title, '') ||
+                CASE WHEN s1.title IS NOT NULL AND s2.title IS NOT NULL THEN ' & ' ELSE '' END ||
+                COALESCE(s2.title, '')), ''), 'Household') AS title
+       FROM families f
+       LEFT JOIN archive_objects s1 ON s1.id = f.spouse1_id
+       LEFT JOIN archive_objects s2 ON s2.id = f.spouse2_id
+       WHERE f.id = ?`,
+    );
+
     const result: HouseholdCompanions[] = [];
     for (const household of households) {
       const all = entries.get(household.family_id) ?? [];
-      if (all.length === 0) continue;
       const diedBefore = (entry: CompanionEntry) => {
         const death = latestSortKey(entry.animal.death_date_sort_key, entry.animal.death_date_precision);
         return birth !== undefined && death !== null && death > 0 && death < birth.sort_key;
       };
       result.push({
         family_id: household.family_id,
-        family_title: all[0].link.keeper_title,
+        family_title: (titleOf.get(household.family_id) as { title: string } | undefined)?.title ?? 'Household',
         member_role: household.member_role,
         animals: all.filter((e) => !diedBefore(e)),
         hidden_before_birth: all.filter(diedBefore),

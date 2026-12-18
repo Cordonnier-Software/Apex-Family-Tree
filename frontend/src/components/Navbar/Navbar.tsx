@@ -18,6 +18,7 @@ const NAV_ITEMS = [
   { label: 'Claims', path: '/claims' },
   { label: 'Collections', path: '/collections' },
   { label: 'Stories', path: '/stories' },
+  { label: 'Pets', path: '/animals' },
   { label: 'Events', path: '/events' },
   { label: 'Places', path: '/places' },
   { label: 'Sources', path: '/sources' },
@@ -123,7 +124,7 @@ const Navbar: React.FC = () => {
     '/': 'tree', '/people': 'people', '/families': 'families', '/sources': 'sources',
     '/media': 'media', '/artifacts': 'artifacts', '/claims': 'claims',
     '/collections': 'collections', '/stories': 'stories', '/search': 'search',
-    '/events': 'events', '/places': 'places',
+    '/events': 'events', '/places': 'places', '/animals': 'pets',
   };
   const searchContext = Object.entries(contextByPath)
     .find(([path]) => path === '/' ? location.pathname === '/' || location.pathname === '/tree' : location.pathname.startsWith(path))?.[1];

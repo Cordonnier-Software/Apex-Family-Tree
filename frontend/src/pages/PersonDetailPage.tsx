@@ -7,6 +7,7 @@ import Button from '@/components/Button/Button';
 import PersonEditModal from '@/components/PersonEditModal/PersonEditModal';
 import ActionDrawer from '@/components/archive-object/ActionDrawer';
 import ArchiveObjectLayout from '@/components/archive-object/ArchiveObjectLayout';
+import CompanionsSection from '@/components/companions/CompanionsSection';
 import ArtifactCard from '@/components/archive-object/ArtifactCard';
 import { type ContextActionItem } from '@/components/archive-object/ContextActionsMenu';
 import { Label, Input, Select, Textarea, HelperText } from '@/components/Form';
@@ -490,6 +491,8 @@ const PersonDetailPage: React.FC = () => {
 
   // ── Person ──
   const [person, setPerson] = useState<PersonDetail | null>(null);
+  /* Reported by CompanionsSection, which loads its own data (#50). */
+  const [petCount, setPetCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
@@ -1212,6 +1215,7 @@ const PersonDetailPage: React.FC = () => {
             { label: 'Facts', value: attributes.length },
             { label: 'Collections', value: memberOf.length },
             { label: 'Families', value: relationships.length },
+            { label: 'Pets', value: petCount },
           ]}
           tabs={[
             { id: 'overview', label: 'Overview' },
@@ -1364,6 +1368,9 @@ const PersonDetailPage: React.FC = () => {
                 </ol>
               )}
             </section>
+
+            {/* ── Pets (#50) ── */}
+            <CompanionsSection personId={person.id} personName={displayTitle} onCount={setPetCount} />
 
             {/* ── Basic Information ── */}
             <section className={styles.section} aria-labelledby="basic-info-heading">

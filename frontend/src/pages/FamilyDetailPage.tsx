@@ -6,6 +6,7 @@ import Button from '@/components/Button/Button';
 import { EventSourceFields, EventSourceLink, EMPTY_EVENT_SOURCE } from '@/components/EventSource';
 import Input from '@/components/Form/Input';
 import ArchiveObjectLayout from '@/components/archive-object/ArchiveObjectLayout';
+import HouseholdPetsSection from '@/components/companions/HouseholdPetsSection';
 import ActionDrawer from '@/components/archive-object/ActionDrawer';
 import { type ContextActionItem } from '@/components/archive-object/ContextActionsMenu';
 import { usePageActions } from '@/contexts/PageActionsContext';
@@ -740,6 +741,8 @@ const FamilyDetailPage: React.FC = () => {
                     </div>
                   </section>
                 )}
+
+                <HouseholdPetsSection familyId={family.id} familyTitle={familyHeading(family)} />
 
                 <section className={archiveStyles.section} aria-labelledby="recent-archive-heading">
                   <div className={archiveStyles.sectionHeader}>

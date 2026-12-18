@@ -55,10 +55,28 @@ export interface AnimalKeeper {
   notes: string | null;
 }
 
+/**
+ * One line of an animal's timeline. Read-only: every entry is derived from a
+ * date stored somewhere else, and editing that record is how it changes.
+ */
+export interface AnimalTimelineEntry {
+  kind: 'birth' | 'death' | 'keeper_start' | 'keeper_end' | 'photo' | 'story';
+  /** ISO partial date (YYYY, YYYY-MM, YYYY-MM-DD), for ordering. */
+  date: string;
+  /** The date as written where it is stored. */
+  date_text: string;
+  label: string;
+  /** Where the date comes from, so a reader knows what to edit. */
+  source: 'record' | 'keeper_link' | 'photo' | 'story';
+  object_id: string | null;
+  object_type: string | null;
+}
+
 export interface AnimalDetail extends AnimalRecord {
   keepers: AnimalKeeper[];
   /** Photos, stories, papers: every other live link, companion links excluded. */
   connected_objects: ConnectedObjectRecord[];
+  timeline: AnimalTimelineEntry[];
 }
 
 /** An animal as listed on a keeper's profile. */

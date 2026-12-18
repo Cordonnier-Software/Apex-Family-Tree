@@ -34,6 +34,8 @@ const SourcesPage = React.lazy(() => import('./pages/SourcesPage'));
 const SourceDetailPage = React.lazy(() => import('./pages/SourceDetailPage'));
 const StoriesPage = React.lazy(() => import('./pages/StoriesPage'));
 const StoryDetailPage = React.lazy(() => import('./pages/StoryDetailPage'));
+const AnimalsPage = React.lazy(() => import('./pages/AnimalsPage'));
+const AnimalDetailPage = React.lazy(() => import('./pages/AnimalDetailPage'));
 const SearchPage = React.lazy(() => import('./pages/SearchPage'));
 const ImportPage = React.lazy(() => import('./pages/ImportPage'));
 const ExportPage = React.lazy(() => import('./pages/ExportPage'));
@@ -133,6 +135,8 @@ function App() {
               <Route path="/sources/:id" element={<ProtectedRoute><SourceDetailPage /></ProtectedRoute>} />
               <Route path="/stories" element={<ProtectedRoute><StoriesPage /></ProtectedRoute>} />
               <Route path="/stories/:id" element={<ProtectedRoute><StoryDetailPage /></ProtectedRoute>} />
+              <Route path="/animals" element={<ProtectedRoute><AnimalsPage /></ProtectedRoute>} />
+              <Route path="/animals/:id" element={<ProtectedRoute><AnimalDetailPage /></ProtectedRoute>} />
               <Route path="/search" element={<ProtectedRoute><SearchPage /></ProtectedRoute>} />
               <Route path="/media" element={<ProtectedRoute><MediaPage /></ProtectedRoute>} />
 

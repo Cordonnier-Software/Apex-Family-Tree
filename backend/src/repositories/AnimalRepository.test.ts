@@ -283,8 +283,62 @@ describe('keepers', () => {
     expect(repo().findCompanionsForFamily(family.id)).toHaveLength(3);
   });
 
+  it('lists a household with no pets yet, so the Add pet dialog can offer it', () => {
+    const { robert, sam, family } = carterFamily();
+    const view = repo().findCompanionsForPerson(robert.id)!;
+    expect(view.households).toEqual([{
+      family_id: family.id, family_title: 'Robert Carter & Linda Carter', member_role: 'partner',
+      animals: [], hidden_before_birth: [],
+    }]);
+    expect(repo().findCompanionsForPerson(sam.id)!.households.map((h) => h.member_role)).toEqual(['child']);
+  });
+
   it('returns undefined for a person that does not exist', () => {
     expect(repo().findCompanionsForPerson('missing')).toBeUndefined();
+  });
+});
+
+describe('the timeline', () => {
+  /* Juno, from the mockup: born about 2011, with Sam from Jun 2011, with Emma
+     from Aug 2022, died Oct 2024, and a dated photo and story between. */
+  it('is assembled from dates already in the archive, in order', () => {
+    const { sam, emma } = carterFamily();
+    const juno = service().create({ title: 'Juno', birth_date: 'abt 2011', death_date: 'Oct 2024' });
+    service().addKeeper(juno.id, { keeper_id: sam.id, from: 'Jun 2011', to: 'Aug 2022' });
+    service().addKeeper(juno.id, { keeper_id: emma.id, from: 'Aug 2022', to: 'Oct 2024' });
+
+    // The story holds only date_text, as the story form writes it.
+    const story = new StoryRepository().create({ title: 'Juno\'s first snow', body_markdown: 'x', date_text: 'DEC 2011' });
+    const undated = new StoryRepository().create({ title: 'Undated', body_markdown: 'x' });
+    const photoId = 'art_juno_lake';
+    db.prepare("INSERT INTO archive_objects (id, object_type, title) VALUES (?, 'artifact', 'Juno at Lake George')").run(photoId);
+    db.prepare("INSERT INTO artifacts (id, artifact_type_id, original_date_text) VALUES (?, 'artifact_type_uncategorized', '2016-07-04')").run(photoId);
+    const relationships = new RelationshipService();
+    relationships.create({ relationship_type_code: 'describes', members: [{ object_id: story.id, role: 'story' }, { object_id: juno.id, role: 'subject' }] });
+    relationships.create({ relationship_type_code: 'describes', members: [{ object_id: undated.id, role: 'story' }, { object_id: juno.id, role: 'subject' }] });
+    relationships.create({ relationship_type_code: 'appears_in', members: [{ object_id: photoId, role: 'artifact' }, { object_id: juno.id, role: 'subject' }] });
+
+    const timeline = repo().findDetail(juno.id)!.timeline;
+    expect(timeline.map((e) => [e.date_text, e.label, e.source])).toEqual([
+      ['abt 2011', 'Born', 'record'],
+      ['Jun 2011', 'Came to live with Sam Carter', 'keeper_link'],
+      ['DEC 2011', 'Story: Juno\'s first snow', 'story'],
+      ['2016-07-04', 'Photo: Juno at Lake George', 'photo'],
+      // Sam's stint ends where Emma's begins, and Emma's at Juno's death, so
+      // neither end is listed again as "Left ...".
+      ['Aug 2022', 'Came to live with Emma Carter', 'keeper_link'],
+      ['Oct 2024', 'Died', 'record'],
+    ]);
+  });
+
+  it('lists the end of a stint that nothing else accounts for', () => {
+    const { family } = carterFamily();
+    const rex = service().create({ title: 'Rex' });
+    service().addKeeper(rex.id, { keeper_id: family.id, from: '1990', to: 'abt 1995', label: 'rehomed' });
+    expect(repo().findDetail(rex.id)!.timeline.map((e) => e.label)).toEqual([
+      'Came to live with the Robert Carter & Linda Carter household',
+      'Left the Robert Carter & Linda Carter household',
+    ]);
   });
 });
 

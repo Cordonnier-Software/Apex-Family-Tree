@@ -6,6 +6,7 @@ import FamilyEditor from '@/components/entity-editors/FamilyEditor';
 import MediaEditor from '@/components/entity-editors/MediaEditor';
 import MarriageEditor from '@/components/entity-editors/MarriageEditor';
 import MediaUploadModal from '@/components/media/MediaUploadModal';
+import AnimalEditor from '@/components/companions/AnimalEditor';
 import { useModalStore } from './modalStore';
 import type { ModalEditorProps, ModalResult } from './modalTypes';
 import styles from './ModalManager.module.css';
@@ -23,6 +24,7 @@ export const REGISTRY: ModalRegistry = {
   MediaEditor: MediaEditor as unknown as React.ComponentType<ModalEditorProps & Record<string, unknown>>,
   MarriageEditor: MarriageEditor as unknown as React.ComponentType<ModalEditorProps & Record<string, unknown>>,
   MediaUploadModal: MediaUploadModal as unknown as React.ComponentType<ModalEditorProps & Record<string, unknown>>,
+  AnimalEditor: AnimalEditor as unknown as React.ComponentType<ModalEditorProps & Record<string, unknown>>,
 };
 
 interface ModalManagerProps {
