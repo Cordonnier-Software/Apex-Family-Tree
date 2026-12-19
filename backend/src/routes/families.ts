@@ -4,6 +4,7 @@ import { validate } from '../middleware/validate.js';
 import { EventRepository } from '../repositories/EventRepository.js';
 import { runWithFlags } from '../services/requestContext.js';
 import { FamilyRepository } from '../repositories/FamilyRepository.js';
+import { AnimalRepository } from '../repositories/AnimalRepository.js';
 import { PersonRepository } from '../repositories/PersonRepository.js';
 
 export const familiesRouter = Router();
@@ -121,6 +122,20 @@ familiesRouter.get('/person/:personId/active', (req, res) => {
 });
 
 // GET /families/:id — Get family with members
+// Companion animals (#50) linked to this household.
+familiesRouter.get('/:id/companions', (req, res) => {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!new FamilyRepository().findById(id)) {
+      res.status(404).json({ error: 'Family not found' });
+      return;
+    }
+    res.json(new AnimalRepository().findCompanionsForFamily(id));
+  } catch {
+    res.status(500).json({ error: 'Failed to list companions' });
+  }
+});
+
 familiesRouter.get('/:id', (req, res) => {
   try {
     const familyRepo = new FamilyRepository();

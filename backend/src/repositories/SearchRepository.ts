@@ -26,7 +26,8 @@ export class SearchRepository extends BaseRepository {
                      COALESCE(p.address_text, '') || ' ' || COALESCE(p.locality, '') || ' ' || COALESCE(p.county, '') || ' ' || COALESCE(p.region, '') || ' ' || COALESCE(p.country, '') || ' ' || COALESCE(p.postal_code, '') || ' ' || COALESCE(p.notes, '') || ' ' ||
                      COALESCE(c.description, '') || ' ' ||
                      COALESCE(cl.statement, '') || ' ' || COALESCE(cl.notes, '') || ' ' || COALESCE(cl.status, '') || ' ' ||
-                     COALESCE(e.event_type, '') || ' ' || COALESCE(e.event_date, '') || ' ' || COALESCE(e.event_place, '') || ' ' || COALESCE(e.plot, '') || ' ' || COALESCE(e.description, '')) AS body,
+                     COALESCE(e.event_type, '') || ' ' || COALESCE(e.event_date, '') || ' ' || COALESCE(e.event_place, '') || ' ' || COALESCE(e.plot, '') || ' ' || COALESCE(e.description, '') || ' ' ||
+                     COALESCE(an.species, '') || ' ' || COALESCE(an.breed, '') || ' ' || COALESCE(an.description, '')) AS body,
                 COALESCE((
                   SELECT group_concat(t.name, ' ')
                   FROM object_tags ot
@@ -49,6 +50,7 @@ export class SearchRepository extends BaseRepository {
          LEFT JOIN collections c ON c.id = ao.id
          LEFT JOIN claims cl ON cl.id = ao.id
          LEFT JOIN events e ON e.id = ao.id
+         LEFT JOIN animals an ON an.id = ao.id
          WHERE ao.is_deleted = 0`,
       ).run();
     });

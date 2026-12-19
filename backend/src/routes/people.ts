@@ -5,6 +5,7 @@ import { PersonRepository } from '../repositories/PersonRepository.js';
 import { createLogger } from '../services/logger.js';
 import { EventRepository } from '../repositories/EventRepository.js';
 import { FamilyRepository } from '../repositories/FamilyRepository.js';
+import { AnimalRepository } from '../repositories/AnimalRepository.js';
 import type { Name } from '../types/db.js';
 import { toSqliteBool } from '../utils/sqliteBool.js';
 
@@ -165,6 +166,23 @@ peopleRouter.post(
 );
 
 // GET /people/:id — Get person by ID (with names, events)
+// Companion animals (#50): the person's own, and each household they belong
+// to as a partner or a child, with animals that died before they were born set
+// aside. Registered before /:id so it is not shadowed.
+peopleRouter.get('/:id/companions', (req, res) => {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const companions = new AnimalRepository().findCompanionsForPerson(id);
+    if (!companions) {
+      res.status(404).json({ error: 'Person not found' });
+      return;
+    }
+    res.json(companions);
+  } catch {
+    res.status(500).json({ error: 'Failed to list companions' });
+  }
+});
+
 peopleRouter.get('/:id', (req, res) => {
   try {
     const repo = new PersonRepository();

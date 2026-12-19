@@ -79,14 +79,15 @@ describe('archive foundation migration', () => {
         .toEqual({ id: 'artifact_type_uncategorized' });
       expect(db.prepare('SELECT COUNT(*) AS count FROM evidence_classifications').get()).toEqual({ count: 8 });
       expect(db.prepare('SELECT COUNT(*) AS count FROM confidence_levels').get()).toEqual({ count: 6 });
-      // 23 seeded by 042, plus event_subject from 165.
-      expect(db.prepare('SELECT COUNT(*) AS count FROM relationship_types').get()).toEqual({ count: 24 });
+      // 23 seeded by 042, plus event_subject from 165 and companion_of from 178.
+      expect(db.prepare('SELECT COUNT(*) AS count FROM relationship_types').get()).toEqual({ count: 25 });
 
       expect(db.prepare('SELECT is_tree_relevant FROM relationship_types WHERE code = ?').get('family_union')).toEqual({
         is_tree_relevant: 1,
       });
+      // artifact and person subject from 042, plus the animal subject from 178.
       expect(db.prepare('SELECT COUNT(*) AS count FROM relationship_type_roles WHERE relationship_type_id = ?').get('rel_type_appears_in')).toEqual({
-        count: 2,
+        count: 3,
       });
     } finally {
       db.close();
