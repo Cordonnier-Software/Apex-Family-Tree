@@ -143,7 +143,8 @@ const ClaimDetailPage: React.FC = () => {
 
   return (
     <AppShell navbar={<Navbar />} context="claims">
-      <div className={styles.page}>
+      <div className={styles.detailPage}>
+        <div className={styles.detailPageInner}>
         <Link className={styles.backLink} to="/claims">Back to claims</Link>
         {isLoading ? <div className={styles.empty}>Loading claim...</div> : error || !claim || !form ? <div className={styles.error}>{error ?? 'Claim not found'}</div> : <>
           <header className={styles.header}><div><p className={styles.eyebrow}>{claim.status}</p><h1>{claim.statement}</h1><p className={styles.subtitle}><ConfidencePill name={claim.confidence_level_name} score={claim.confidence_score} /></p></div><div className={styles.actions}>{canEdit && <Button variant="ghost" onClick={() => setEditMode((value) => !value)}>{editMode ? 'Cancel' : 'Edit'}</Button>}{canDelete && <Button variant="danger" onClick={handleDelete}>Delete</Button>}</div></header>
@@ -189,6 +190,7 @@ const ClaimDetailPage: React.FC = () => {
             </div>}
           </section>
         </>}
+        </div>
       </div>
     </AppShell>
   );
