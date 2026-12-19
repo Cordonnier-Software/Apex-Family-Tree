@@ -346,6 +346,30 @@ Every child row carries its `role` — `child`, `adopted`, `foster` or `step`.
 
 ---
 
+### `GET /api/v1/people/:id/companions`
+
+A person's pets: `own` are linked to the person, `households` to a family they
+belong to as a `partner` or a `child`. Every household is listed, including
+those with no pets. Household pets that died before the person was born are in
+`hidden_before_birth` instead of `animals`.
+
+**Response:** `200 OK`
+```json
+{
+  "own": [
+    { "animal": { "id": "ani-1", "title": "Rex", ... },
+      "link": { "link_id": "rel-1", "keeper_type": "person", ... },
+      "also_with": [] }
+  ],
+  "households": [
+    { "family_id": "fam-1", "family_title": "John Smith & Mary Jones",
+      "member_role": "child", "animals": [...], "hidden_before_birth": [...] }
+  ]
+}
+```
+
+---
+
 ### `POST /api/v1/people/:id/relationships`
 
 Add a relationship for a person.
@@ -412,6 +436,131 @@ Delete a family unit.
 
 ---
 
+### `GET /api/v1/families/:id/companions`
+
+List the pets linked to this household, as an array of the same
+`animal` / `link` / `also_with` entries.
+
+---
+
+## Pet Endpoints
+
+The app says "pets"; the API and the archive object type say `animal`.
+
+### `GET /api/v1/animals`
+
+List pets, most recently changed first.
+
+**Query Parameters:**
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `limit` | Integer | `50` | Items to return (1–200) |
+| `cursor` | String | — | `next_cursor` from the previous response |
+| `q` | String | — | Match on name, summary, species, breed or description |
+
+**Response:** `200 OK` with `data`, `next_cursor` and `total_count`.
+
+---
+
+### `POST /api/v1/animals`
+
+Create a pet. It has no keeper until one is added.
+
+**Requires:** Limited Editor+
+
+**Request:**
+```json
+{
+  "title": "Rex",
+  "species": "Dog",
+  "breed": "Labrador Retriever",
+  "sex": "male",
+  "birth_date": "ABT 2011",
+  "death_date": "OCT 2024",
+  "description": "",
+  "privacy_level": "family"
+}
+```
+
+Only `title`, the pet's name, is required. `sex` is `male`, `female` or
+`unknown`. `summary` and `cover_artifact_id`, the id of an artifact, are also
+accepted.
+
+---
+
+### `GET /api/v1/animals/:id`
+
+Get a pet with its `keepers`, `connected_objects` and `timeline`. The timeline
+is derived from dates stored elsewhere and cannot be written.
+
+---
+
+### `PUT /api/v1/animals/:id`
+
+Update a pet. Takes the same fields as creating one.
+
+**Requires:** Limited Editor+
+
+---
+
+### `DELETE /api/v1/animals/:id`
+
+Delete a pet (soft delete).
+
+**Requires:** Editor+
+
+**Response:** `204 No Content`
+
+---
+
+### `GET /api/v1/animals/:id/keepers`
+
+List who the pet lived with.
+
+---
+
+### `POST /api/v1/animals/:id/keepers`
+
+Add a keeper: one person, or one household. The same keeper can be added more
+than once, for separate stays.
+
+**Requires:** Limited Editor+
+
+**Request:**
+```json
+{
+  "keeper_id": "person-or-family-id",
+  "from": "JUN 2011",
+  "to": "AUG 2022",
+  "label": "",
+  "notes": ""
+}
+```
+
+Only `keeper_id` is required.
+
+---
+
+### `PUT /api/v1/animals/:id/keepers/:linkId`
+
+Update a keeper's `from`, `to`, `label` or `notes`. `linkId` is the keeper's
+`link_id`. The keeper itself cannot be changed.
+
+**Requires:** Limited Editor+
+
+---
+
+### `DELETE /api/v1/animals/:id/keepers/:linkId`
+
+Remove a keeper (soft delete).
+
+**Requires:** Limited Editor+
+
+**Response:** `204 No Content`
+
+---
+
 ## Event Endpoints
 
 ### `POST /api/v1/events/people/:personId/events`
@@ -466,6 +615,22 @@ Delete a life event.
 ---
 
 ## Tree Endpoints
+
+### `GET /api/v1/tree/companions`
+
+How many pets each person and household has, keyed by person id and family id.
+Those with none are left out. A pet with several stays with one keeper counts
+once.
+
+**Response:** `200 OK`
+```json
+{
+  "persons": { "per-1": 2 },
+  "households": { "fam-1": 1 }
+}
+```
+
+---
 
 ### `GET /api/v1/tree/:personId`
 

@@ -164,6 +164,7 @@ Route-level middleware:
 | `sources.ts` | `/api/v1/sources` | Source and citation CRUD |
 | `media.ts` | `/api/v1/media` | Upload, link, delete media files |
 | `tree.ts` | `/api/v1/tree` | Ancestor/descendant tree queries |
+| `animals.ts` | `/api/v1/animals` | Pet CRUD, keeper links |
 | `homePerson.ts` | `/api/v1/home-person` | Get/set user's home person |
 | `gedcom.ts` | `/api/v1/gedcom` | Import workflow, export with scopes |
 | `admin.ts` | `/api/v1/admin` | User management (admin only) |
@@ -179,6 +180,7 @@ Route-level middleware:
 | `EventRepository` | Life events (birth, death, marriage, etc.) |
 | `SourceRepository` | Sources, repositories, citations |
 | `MediaRepository` | Media items and entity links |
+| `AnimalRepository` | Pets, their keepers and timeline, per-keeper counts |
 | `ImportRepository` | Import jobs, conflicts, XREF maps |
 | `SettingsRepository` | App settings, feature flags |
 
@@ -218,6 +220,7 @@ Route-level middleware:
 | `families` | Family units linking spouses with marriage/divorce data |
 | `family_members` | Child-to-family links with relationship type |
 | `events` | Life events (birth, death, burial, occupation, etc.) |
+| `animals` | Pets (archive object type `animal`); each keeper is a `companion_of` relationship |
 | `sources` | Source records with title, author, publisher |
 | `source_citations` | Citations linking sources to entities |
 | `source_repositories` | Archive/library/website references |
