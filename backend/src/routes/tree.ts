@@ -3,6 +3,7 @@ import { getDatabase } from '../db/connection.js';
 import { PersonRepository } from '../repositories/PersonRepository.js';
 import { FamilyRepository } from '../repositories/FamilyRepository.js';
 import { TreeRepository } from '../repositories/TreeRepository.js';
+import { AnimalRepository } from '../repositories/AnimalRepository.js';
 import { UserRepository } from '../repositories/UserRepository.js';
 import type { PersonWithNames, Family } from '../types/db.js';
 
@@ -293,6 +294,16 @@ treeRouter.get('/unconnected-people', (_req, res) => {
     res.json({ people });
   } catch {
     res.status(500).json({ error: 'Failed to get unconnected people' });
+  }
+});
+
+// GET /tree/companions — How many pets each person and household has, for
+// the tree's badges (#50). Before /:personId, which would otherwise take it.
+treeRouter.get('/companions', (_req, res) => {
+  try {
+    res.json(new AnimalRepository().countsByKeeper());
+  } catch {
+    res.status(500).json({ error: 'Failed to count pets' });
   }
 });
 

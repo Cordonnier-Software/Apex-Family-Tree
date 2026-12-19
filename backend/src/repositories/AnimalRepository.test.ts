@@ -293,6 +293,26 @@ describe('keepers', () => {
     expect(repo().findCompanionsForPerson(sam.id)!.households.map((h) => h.member_role)).toEqual(['child']);
   });
 
+  it('counts live pets per person and per household for the tree', () => {
+    const { sam, emma, family } = carterFamily();
+    const juno = service().create({ title: 'Juno' });
+    const biscuit = service().create({ title: 'Biscuit' });
+    const gone = service().create({ title: 'Gone' });
+    service().addKeeper(juno.id, { keeper_id: sam.id, from: '2011', to: '2015' });
+    service().addKeeper(juno.id, { keeper_id: sam.id, from: '2018' });
+    service().addKeeper(juno.id, { keeper_id: emma.id });
+    service().addKeeper(biscuit.id, { keeper_id: family.id });
+    service().addKeeper(gone.id, { keeper_id: family.id });
+    const removed = service().addKeeper(biscuit.id, { keeper_id: emma.id });
+    new ArchiveObjectRepository().softDelete(removed.link_id);
+    repo().delete(gone.id, null);
+
+    expect(repo().countsByKeeper()).toEqual({
+      persons: { [sam.id]: 1, [emma.id]: 1 },
+      households: { [family.id]: 1 },
+    });
+  });
+
   it('returns undefined for a person that does not exist', () => {
     expect(repo().findCompanionsForPerson('missing')).toBeUndefined();
   });

@@ -6,6 +6,15 @@ import type { TreeFamily, TreePerson } from '@/stores/canvasStore';
 import { toFamilyChartData } from '@/utils/familyChartAdapter';
 import { getPersonDisplayName } from '@/utils/entityDisplay';
 import { buildKinshipGraph, describeRelationship, relationshipPhrase } from '@/utils/kinship';
+import TreePetsPopover from '@/components/companions/TreePetsPopover';
+import {
+  decoratePersonCard,
+  drawHouseholdBadges,
+  householdBadges,
+  type PetBadgeTarget,
+  type PetCounts,
+  type PlacedDatum,
+} from '@/components/companions/treePetBadges';
 import styles from './FamilyChartTree.module.css';
 
 export type FamilyChartOrientation = 'vertical' | 'horizontal';
@@ -36,6 +45,11 @@ interface FamilyChartTreeProps {
    * select them, open a detail panel and re-root its fetch.
    */
   onPersonSelect?: (personId: string) => void;
+  /**
+   * Pet counts for the badges (#50): a person's own pets on their card, a
+   * household's on the couple. null or absent draws no badges.
+   */
+  petCounts?: PetCounts | null;
 }
 
 /**
@@ -87,6 +101,7 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
   onPersonContextMenu,
   onPersonOpen,
   onPersonSelect,
+  petCounts = null,
 }, ref) => {
   const wrapRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -105,8 +120,8 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
   // What the chart was last drawn with. The build effect reads these instead
   // of depending on them, and the update effect compares against them, so a
   // new main person or new data moves the live chart rather than rebuilding it.
-  const latestRef = useRef({ data, known, mainPersonId });
-  latestRef.current = { data, known, mainPersonId };
+  const latestRef = useRef({ data, known, mainPersonId, families, petCounts, orientation });
+  latestRef.current = { data, known, mainPersonId, families, petCounts, orientation };
   const drawnRef = useRef<{ data: typeof data; mainPersonId: string | null }>({ data, mainPersonId });
 
   // Relationship popup for the hovered card. Its position is taken once, when
@@ -137,6 +152,55 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
   }, []);
   useEffect(() => () => clearTimeout(popupTimer.current), []);
   useEffect(hidePopup, [data, mainPersonId, hidePopup]);
+
+  // The pets behind a badge. Like the relationship popup, its position is
+  // taken once; panning, zooming or moving the focus closes it.
+  const [petsPopover, setPetsPopover] = useState<{ target: PetBadgeTarget; x: number; y: number; above: boolean } | null>(null);
+  const closePets = useCallback(() => setPetsPopover(null), []);
+  const openPets = useCallback((target: PetBadgeTarget, anchor: HTMLElement) => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    hidePopup();
+    const badge = anchor.getBoundingClientRect();
+    const box = wrap.getBoundingClientRect();
+    // Above the badge when there is no room below it for the list.
+    const above = box.bottom - badge.bottom < 300 && badge.top - box.top > box.bottom - badge.bottom;
+    setPetsPopover({
+      target,
+      x: Math.min(Math.max(badge.left + badge.width / 2 - box.left, 190), Math.max(box.width - 190, 190)),
+      y: above ? badge.top - box.top : badge.bottom - box.top,
+      above,
+    });
+  }, [hidePopup]);
+  useEffect(closePets, [data, mainPersonId, petCounts, closePets]);
+
+  // The key shows only while a badge is on screen: a pet elsewhere in the
+  // fetched tree, outside the drawn depth, is no reason to explain badges.
+  const [badgesDrawn, setBadgesDrawn] = useState(false);
+  const syncKey = useCallback(() => {
+    setBadgesDrawn(!!containerRef.current?.querySelector('.aft-pet-badge'));
+  }, []);
+
+  /** Re-badges one card; family-chart calls this each time it draws a card. */
+  const decorateCard = useCallback((el: Element, d: TreeDatum) => {
+    const id = d.data.id;
+    if (!latestRef.current.known.has(id)) return;
+    const fields = d.data.data ?? {};
+    const name = `${fields['first name'] ?? ''} ${fields['last name'] ?? ''}`.trim();
+    decoratePersonCard(el, id, name, latestRef.current.petCounts, openPets);
+    syncKey();
+  }, [openPets, syncKey]);
+
+  /** Places the household badges from the chart's current layout. */
+  const drawHouseholds = useCallback(() => {
+    const chart = chartRef.current;
+    const view = containerRef.current?.querySelector('#htmlSvg .cards_view');
+    if (!chart || !view) { syncKey(); return; }
+    const { families: fams, petCounts: counts, orientation: orient } = latestRef.current;
+    const tree = (chart.store.getTree()?.data ?? []) as unknown as PlacedDatum[];
+    drawHouseholdBadges(view, householdBadges(tree, fams, counts, orient === 'horizontal'), openPets);
+    syncKey();
+  }, [openPets, syncKey]);
 
   useImperativeHandle(ref, () => ({
     zoomIn: () => {
@@ -182,6 +246,8 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
       // person, a generation at a time; coloured in FamilyChartTree.module.css.
       .setOnHoverPathToMain();
 
+    card.setOnCardUpdate(function (this: HTMLElement, d: TreeDatum) { decorateCard(this, d); });
+
     // The path highlight owns the library's card hover hooks; wrap them so the
     // same hover also opens the relationship popup. family-chart reads these
     // properties on every render, so replacing them here sticks.
@@ -211,6 +277,7 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
 
     chart.setAfterUpdate(() => {
       changeRef.current?.(chart.getMainDatum().id);
+      drawHouseholds();
     });
 
     chart.updateMainId(initialMain);
@@ -222,7 +289,19 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
       chartRef.current = null;
       el.innerHTML = '';
     };
-  }, [canDraw, orientation, ancestryDepth, progenyDepth, showPopupSoon, hidePopup]);
+  }, [canDraw, orientation, ancestryDepth, progenyDepth, showPopupSoon, hidePopup, decorateCard, drawHouseholds]);
+
+  // Turning pets on or off, or new counts, re-badges the cards already drawn
+  // without redrawing the tree, so nothing moves.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || !chartRef.current) return;
+    el.querySelectorAll('.card_cont').forEach((cont) => {
+      const datum = (cont as Element & { __data__?: TreeDatum }).__data__;
+      if (datum?.data?.id) decorateCard(cont, datum);
+    });
+    drawHouseholds();
+  }, [petCounts, families, decorateCard, drawHouseholds]);
 
   // New people (a re-rooted fetch) or a new main person (a click, Home, a
   // search) update the chart in place. After a click the library is already
@@ -264,15 +343,18 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
     el.addEventListener('contextmenu', handleContextMenu);
     el.addEventListener('dblclick', handleDoubleClick);
     // Panning and zooming move the cards out from under an open popup.
-    el.addEventListener('wheel', hidePopup, { passive: true });
-    el.addEventListener('pointerdown', hidePopup);
+    const hideAll = () => { hidePopup(); closePets(); };
+    el.addEventListener('wheel', hideAll, { passive: true });
+    el.addEventListener('pointerdown', hideAll);
     return () => {
       el.removeEventListener('contextmenu', handleContextMenu);
       el.removeEventListener('dblclick', handleDoubleClick);
-      el.removeEventListener('wheel', hidePopup);
-      el.removeEventListener('pointerdown', hidePopup);
+      el.removeEventListener('wheel', hideAll);
+      el.removeEventListener('pointerdown', hideAll);
     };
-  }, [hidePopup]);
+  }, [hidePopup, closePets]);
+
+  const showPetsKey = !!petCounts && badgesDrawn;
 
   const popupText = useMemo(() => {
     if (!popup || !mainPersonId) return null;
@@ -297,6 +379,22 @@ const FamilyChartTree = React.forwardRef<FamilyChartTreeHandle, FamilyChartTreeP
         >
           <span className={styles.relationshipName}>{popupText.name}</span>
           <span>{popupText.relationship}</span>
+        </div>
+      )}
+      {petsPopover && (
+        <TreePetsPopover
+          target={petsPopover.target}
+          x={petsPopover.x}
+          y={petsPopover.y}
+          above={petsPopover.above}
+          onClose={closePets}
+        />
+      )}
+      {showPetsKey && (
+        <div className={styles.petsKey} aria-label="Pets key">
+          <span className={styles.petsKeyTitle}>Pets</span>
+          <span><span className={`${styles.keySwatch} ${styles.keySwatchHousehold}`}>On a couple</span> that household's pets</span>
+          <span><span className={styles.keySwatch}>On a person</span> their own pets</span>
         </div>
       )}
     </div>

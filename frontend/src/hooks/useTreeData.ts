@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
+import type { PetCounts } from '@/components/companions/treePetBadges';
 import { useCanvasStore } from '@/stores/canvasStore';
 import { layoutTree } from '@/utils/treeLayout';
 import type { TreePerson, TreeFamily } from '@/stores/canvasStore';
@@ -77,6 +78,15 @@ export function useTreeData() {
           store.setUnsettledPersonIds(new Set(json.data ?? []));
         })
         .catch(() => { /* marks stay absent */ });
+
+      /* Pet counts for the tree's badges (#50), likewise on their own. */
+      fetch('/api/v1/tree/companions', { credentials: 'include' })
+        .then(response => (response.ok ? response.json() : null))
+        .then((json: PetCounts | null) => {
+          if (!isCurrent() || !json || typeof json.persons !== 'object' || typeof json.households !== 'object') return;
+          store.setPetCounts({ persons: json.persons ?? {}, households: json.households ?? {} });
+        })
+        .catch(() => { /* badges stay absent */ });
 
       /* Only an unrooted response carries the real home person. GET
          /tree/:personId echoes the id it was given back as home_person_id, so
