@@ -8,7 +8,12 @@ export type ArchiveObjectType =
   | 'event'
   | 'place'
   | 'story'
-  | 'collection';
+  | 'collection'
+  | 'animal';
+
+/* The archive type is 'animal' (#50) so a working horse fits the same
+   record, but everything a reader sees calls them pets. */
+const typeLabel = (type: string): string => (type === 'animal' ? 'pet' : type);
 
 export interface ArchiveObjectResult {
   id: string;
@@ -95,7 +100,7 @@ const ObjectPicker: React.FC<ObjectPickerProps> = ({
     return (
       <div className={styles.selected}>
         <div>
-          <span className={styles.selectedType}>{value.object_type}</span>
+          <span className={styles.selectedType}>{typeLabel(value.object_type)}</span>
           <strong>{value.title}</strong>
         </div>
         <button type="button" className={styles.clear} onClick={onClear}>
@@ -140,7 +145,7 @@ const ObjectPicker: React.FC<ObjectPickerProps> = ({
                 >
                   <span className={styles.resultTitle}>{result.title}</span>
                   <span className={styles.resultMeta}>
-                    {result.object_type}
+                    {typeLabel(result.object_type)}
                     {already && ' — already connected'}
                   </span>
                 </button>
