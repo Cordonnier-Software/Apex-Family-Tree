@@ -137,6 +137,10 @@ GEDCOM files can reference media (photos, documents) in different ways:
 
 > **Tip:** For sharing with family members, **ZIP archive** is usually the best choice — they get the tree data and all photos in one download. For quick backups, **links only** keeps the file small.
 
+### What Is Not Exported
+
+Pets are not exported, because GEDCOM has no standard record for them. They are included in AFT's own backups; see [Backup & Restore](Backup-Restore.md).
+
 ### Download Your File
 
 Click **Export** to generate the file. Once processing completes, the download starts automatically. The file is also saved in your instance's export directory (`.data/exports/`) for later retrieval.

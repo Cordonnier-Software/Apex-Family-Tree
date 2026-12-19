@@ -145,3 +145,115 @@
     animation: none;
   }
 }
+
+/*
+ * Pet badges (#50). They are added to family-chart's own DOM, so they are
+ * styled by global class names (see components/companions/treePetBadges.ts).
+ * A person's own pets: teal, on the card's lower right corner. A household's:
+ * amber, between the partners. Each badge also says which in its label, so
+ * the colour is never the only cue.
+ */
+.chart :global(.aft-pet-badge) {
+  position: absolute;
+  right: 10px;
+  bottom: -11px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--color-primary-300);
+  border-radius: 999px;
+  background: var(--color-primary-50);
+  color: var(--color-primary-800);
+  font: 600 12px/1 var(--font-family-sans, inherit);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.chart :global(.aft-pet-badge--household) {
+  position: static;
+  border-color: var(--color-accent-300);
+  background: var(--color-accent-50);
+  color: var(--color-accent-800);
+  transform: translate(-50%, -50%);
+}
+
+.chart :global(.aft-pet-badge:focus-visible) {
+  outline: 2px solid var(--color-tree-focus, #ea580c);
+  outline-offset: 2px;
+}
+
+.chart :global(.aft-pet-households) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.chart :global(.aft-pet-households > div) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  /* Matches the tree's own transition time, so a badge moves with its couple. */
+  transition: transform 0.4s;
+}
+
+:global(:root[data-theme='dark']) .chart :global(.aft-pet-badge) {
+  color: var(--color-primary-300);
+}
+
+:global(:root[data-theme='dark']) .chart :global(.aft-pet-badge--household) {
+  background: color-mix(in srgb, var(--color-accent-500) 18%, var(--color-bg-primary));
+  color: var(--color-accent-300);
+}
+
+.petsKey {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-gray-200);
+  border-radius: var(--radius-md, 8px);
+  background: var(--color-surface, #fff);
+  font-size: var(--font-size-xs, 12px);
+  color: var(--color-text-secondary);
+  pointer-events: none;
+}
+
+.petsKeyTitle {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.keySwatch {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--color-primary-300);
+  border-radius: 999px;
+  background: var(--color-primary-50);
+  color: var(--color-primary-800);
+  font-weight: 600;
+}
+
+.keySwatchHousehold {
+  border-color: var(--color-accent-300);
+  background: var(--color-accent-50);
+  color: var(--color-accent-800);
+}
+
+:global(:root[data-theme='dark']) .keySwatch {
+  color: var(--color-primary-300);
+}
+
+:global(:root[data-theme='dark']) .keySwatchHousehold {
+  background: color-mix(in srgb, var(--color-accent-500) 18%, var(--color-bg-primary));
+  color: var(--color-accent-300);
+}

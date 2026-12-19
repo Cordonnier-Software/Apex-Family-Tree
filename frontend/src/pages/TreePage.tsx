@@ -62,6 +62,9 @@ const TreePage: React.FC<TreePageProps> = ({ renderer = 'family-chart' }) => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [orientation, setOrientation] = useState<FamilyChartOrientation>('vertical');
+  const petCounts = useCanvasStore((s) => s.petCounts);
+  const showPets = useCanvasStore((s) => s.showPets);
+  const setShowPets = useCanvasStore((s) => s.setShowPets);
   const [chartDepth, setChartDepth] = useState(3);
   const {
     nodes, families, isLoading, setNodes, setFamilies, setConnectors, setLoading, fitToScreen,
@@ -515,6 +518,10 @@ const TreePage: React.FC<TreePageProps> = ({ renderer = 'family-chart' }) => {
                   ))}
                 </select>
               </label>
+              <label>
+                <input type="checkbox" checked={showPets} onChange={(e) => setShowPets(e.target.checked)} />
+                Show pets
+              </label>
             </div>
           )}
           {chartPersons.length > 0 && chartMainId && (
@@ -529,6 +536,7 @@ const TreePage: React.FC<TreePageProps> = ({ renderer = 'family-chart' }) => {
               onPersonSelect={selectPerson}
               onPersonOpen={(id) => navigate(`/people/${id}`)}
               onPersonContextMenu={(id, x, y) => setContextMenu({ x, y, personId: id })}
+              petCounts={showPets ? petCounts : null}
             />
           )}
         </>

@@ -441,6 +441,24 @@ export class AnimalRepository extends BaseRepository {
   }
 
   /**
+   * Live pets per keeper, for the tree's badges (#50): a person's own pets,
+   * and each household's. Counts only -- the tree fetches the pets themselves
+   * when a badge is opened. A pet with two stints with one keeper counts once.
+   */
+  countsByKeeper(): { persons: Record<string, number>; households: Record<string, number> } {
+    const rows = this.db.prepare(
+      `SELECT k.keeper_id, k.keeper_type, COUNT(DISTINCT k.animal_id) AS n
+       FROM (${KEEPER_SELECT}) k
+       INNER JOIN archive_objects a_ao ON a_ao.id = k.animal_id AND a_ao.is_deleted = 0
+       GROUP BY k.keeper_id, k.keeper_type`,
+    ).all() as { keeper_id: string; keeper_type: 'person' | 'household'; n: number }[];
+    const persons: Record<string, number> = {};
+    const households: Record<string, number> = {};
+    for (const row of rows) (row.keeper_type === 'person' ? persons : households)[row.keeper_id] = row.n;
+    return { persons, households };
+  }
+
+  /**
    * A person's companions: their own, and their households'.
    *
    * Households are every family union the person is in, as a partner or as a

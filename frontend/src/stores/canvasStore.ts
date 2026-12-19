@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { PetCounts } from '@/components/companions/treePetBadges';
 
 export interface TreePerson {
   id: string;
@@ -75,10 +76,17 @@ interface CanvasState {
    * about descent, and a card can be marked without the walk knowing why.
    */
   unsettledPersonIds: Set<string>;
+  /** Pets per person and per household, for the tree's badges (#50). Its
+      own query, like unsettledPersonIds; null until it has loaded. */
+  petCounts: PetCounts | null;
+  /** The tree's "Show pets" switch, remembered in this browser. */
+  showPets: boolean;
 
   // Actions
   setNodes: (nodes: TreeNode[]) => void;
   setUnsettledPersonIds: (ids: Set<string>) => void;
+  setPetCounts: (counts: PetCounts | null) => void;
+  setShowPets: (show: boolean) => void;
   setFamilies: (families: TreeFamily[]) => void;
   setConnectors: (connectors: ConnectorLine[]) => void;
   setZoom: (zoom: number) => void;
@@ -96,6 +104,14 @@ interface CanvasState {
   zoomIn: () => void;
   zoomOut: () => void;
   resetView: () => void;
+}
+
+const SHOW_PETS_KEY = 'aft.tree.showPets';
+
+/* On unless switched off: a badge only appears where a pet is recorded, so a
+   tree without pets looks the same either way. */
+function readShowPets(): boolean {
+  try { return localStorage.getItem(SHOW_PETS_KEY) !== '0'; } catch { return true; }
 }
 
 export const useCanvasStore = create<CanvasState>((set, get) => ({
@@ -119,9 +135,16 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   generations: 6,
   highlightedPersonIds: new Set<string>(),
   unsettledPersonIds: new Set<string>(),
+  petCounts: null,
+  showPets: readShowPets(),
 
   setNodes: (nodes) => set({ nodes }),
   setUnsettledPersonIds: (unsettledPersonIds) => set({ unsettledPersonIds }),
+  setPetCounts: (petCounts) => set({ petCounts }),
+  setShowPets: (showPets) => {
+    try { localStorage.setItem(SHOW_PETS_KEY, showPets ? '1' : '0'); } catch { /* private mode: not remembered */ }
+    set({ showPets });
+  },
   setFamilies: (families) => set({ families }),
   setConnectors: (connectors) => set({ connectors }),
   setZoom: (zoom) => set({ zoom: Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom)) }),

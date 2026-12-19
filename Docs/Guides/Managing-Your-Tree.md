@@ -352,6 +352,61 @@ Evidence is picked from records already in the archive; nothing is uploaded here
 
 ---
 
+## Recording Pets
+
+Dogs, cats, horses and other animals can have their own records, with the people they lived with, dates, photos and stories. Find them all under **Pets** in the navigation bar, or with the archive search.
+
+### Adding a pet
+
+Open the person's or family's page, find the **Pets** (or **Household pets**) section and press **Add pet**. You can create a new pet, or link one that is already in the archive. Only the name is required. Species is free text, so anything goes; the list is only suggestions.
+
+The dialog then asks **Whose pet was this?**
+
+| Choice | Where the pet shows |
+|---|---|
+| **Just this person** | On that person's page only |
+| **Household** | On the family page, and on the page of everyone in that family: both partners and their children |
+| **Parents' household** | The same, for the family this person grew up in |
+
+A household can only be picked if the person is in a family. If you are not sure, choose the person; you can change it later.
+
+**Dates with** that person or household are optional, and take the same date formats as everything else (see [Step 2: Vital Events](#step-2-vital-events)). Use them when a pet changed homes.
+
+You can also press **New Pet** on the Pets page to record a pet before you know whose it was, and add its people afterwards.
+
+### Pets on a person's page
+
+Pets are listed in two groups, so a dog the parents got later is not mistaken for the person's own:
+
+- **Own pets** are linked directly to the person.
+- **Household** and **Parents' household** pets belong to a family the person is in.
+
+A household pet that died before the person was born is left out of the list. A line underneath names it, with a **Show** link. This needs both the pet's death date and the person's birth date.
+
+### The pet's page
+
+- **Lived with** lists every person and household, with dates. A pet can have several: if it moved from a parent to a grown child, use **Add a keeper** to add the second home. To correct a keeper's dates, remove that keeper and add it again.
+- **Timeline** is put together from dates already in the archive: the pet's birth and death, its homes, and the dates of connected photos and stories. To change an entry, edit the record it came from.
+- **Media**, **Stories** and **Connections** connect photos, stories and papers that are already in the archive. There is no separate field for vet visits or show wins; write a story with a date and it appears on the timeline.
+
+### Pets on the tree
+
+A paw badge with a number marks where pets are recorded. Pets never get cards of their own.
+
+- **On a person's card:** that person's own pets.
+- **Between a couple:** their household's pets.
+
+Click a badge to list the pets and open their pages. Turn **Show pets** off above the tree to hide the badges; the choice is remembered in that browser, and no card moves either way.
+
+### Who can see and change them
+
+- Everyone who can sign in can see pets on the pages and the tree. A pet's **Privacy** setting only decides who finds it in the archive search: **Private** hides it from Viewers, and **Restricted** from Limited Editors as well.
+- Pets are never shown on the public tree.
+- Limited Editors can add pets. Editing a pet's page and deleting a pet are for Editors and Admins.
+- Pets are not part of a GEDCOM export. They are included in AFT's own backups.
+
+---
+
 ## Using the Context Menu
 
 Right-click (or long-press on mobile) on any person card to open the context menu:

@@ -1,4 +1,5 @@
-import { act, render, fireEvent, screen } from '@testing-library/react';
+import { act, render, fireEvent, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import React from 'react';
 import FamilyChartTree from './FamilyChartTree';
@@ -22,6 +23,8 @@ const fc = vi.hoisted(() => ({
   chart: null as null | Record<string, unknown>,
   pathEnter: vi.fn(),
   pathLeave: vi.fn(),
+  onCardUpdate: null as null | ((this: HTMLElement, d: unknown) => void),
+  treeData: [] as unknown[],
 }));
 
 vi.mock('family-chart', () => ({
@@ -41,6 +44,11 @@ vi.mock('family-chart', () => ({
       chart.onCardMouseleave = fc.pathLeave;
       return chart;
     };
+    chart.setOnCardUpdate = (fn: (this: HTMLElement, d: unknown) => void) => {
+      fc.onCardUpdate = fn;
+      return chart;
+    };
+    chart.store = { getTree: () => ({ data: fc.treeData }) };
     chart.setOnCardClick = (fn: (e: MouseEvent, d: unknown) => void) => {
       fc.onCardClick = fn;
       return chart;
@@ -92,6 +100,8 @@ beforeEach(() => {
   fc.createCount = 0;
   fc.onCardClick = null;
   fc.mainId = 'p1';
+  fc.onCardUpdate = null;
+  fc.treeData = [];
   vi.clearAllMocks();
 });
 
@@ -313,5 +323,75 @@ describe('FamilyChartTree — relationship popup on hover', () => {
     expect(fc.pathEnter).toHaveBeenCalledTimes(1);
     leave(card, 'p2');
     expect(fc.pathLeave).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('FamilyChartTree — pet badges (#50)', () => {
+  const counts = { persons: { p2: 1 }, households: { fam: 2 } };
+  const datum = (id: string, x = 0, y = 0) => ({ x, y, tid: id, data: { id, data: { 'first name': id, 'last name': 'Test' } } });
+
+  /** A card as the library draws it, then badged through its card hook. */
+  function drawCard(container: HTMLElement, id: string) {
+    addCard(container, id);
+    const cont = [...container.querySelectorAll('.card_cont')].pop() as HTMLElement;
+    (cont as unknown as { __data__: unknown }).__data__ = datum(id);
+    act(() => { fc.onCardUpdate!.call(cont, datum(id)); });
+    return cont;
+  }
+
+  const inRouter = (props: Partial<React.ComponentProps<typeof FamilyChartTree>>) => (
+    <MemoryRouter>
+      <FamilyChartTree persons={[person('p1'), person('p2')]} families={[]} mainPersonId="p1" {...props} />
+    </MemoryRouter>
+  );
+
+  it("badges a person's card with their own pets, and opens the list instead of re-centring", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => ({ own: [{ animal: { id: 'juno', title: 'Juno', species: 'Dog', breed: null, sex: null, birth_date_text: null, death_date_text: null }, link: { link_id: 'l1' }, also_with: [] }], households: [] }),
+    });
+    const onPersonSelect = vi.fn();
+    const { container } = render(inRouter({ petCounts: counts, onPersonSelect }));
+    const cont = drawCard(container, 'p2');
+    const badge = within(cont).getByRole('button', { name: '1 pet of p2 Test' });
+
+    fireEvent.click(badge);
+    expect(onPersonSelect).not.toHaveBeenCalled();
+    expect(fc.onCardClickDefault).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', { name: "p2 Test's pets" });
+    expect(await within(dialog).findByRole('link', { name: 'Juno' })).toHaveAttribute('href', '/animals/juno');
+    expect(dialog).toHaveTextContent("Household pets are on the couple's link");
+    expect(global.fetch).toHaveBeenCalledWith('/api/v1/people/p2/companions', expect.anything());
+  });
+
+  it('draws no badge for a person without pets, and takes badges off when pets are turned off', () => {
+    const { container, rerender } = render(inRouter({ petCounts: counts }));
+    // Counts alone are no reason for the key: only a badge on screen is.
+    expect(screen.queryByLabelText('Pets key')).toBeNull();
+    const withPets = drawCard(container, 'p2');
+    const without = drawCard(container, 'p1');
+    expect(within(without).queryByRole('button')).toBeNull();
+    expect(screen.getByLabelText('Pets key')).toBeInTheDocument();
+
+    rerender(inRouter({ petCounts: null }));
+    expect(within(withPets).queryByRole('button')).toBeNull();
+    expect(screen.queryByLabelText('Pets key')).toBeNull();
+  });
+
+  it("puts a household's badge between the two partners", () => {
+    const families = [{ id: 'fam', spouse1_id: 'p1', spouse2_id: 'p2', children_ids: [], marriage_date: null }];
+    const { container, rerender } = render(inRouter({ families, petCounts: null }));
+    const html = document.createElement('div');
+    html.id = 'htmlSvg';
+    html.innerHTML = '<div class="cards_view"></div>';
+    container.querySelector('.f3')!.appendChild(html);
+    fc.treeData = [{ ...datum('p1', 0, 100), spouses: [datum('p2', 250, 100)] }];
+
+    rerender(inRouter({ families, petCounts: counts }));
+    const badge = within(html).getByRole('button', { name: '2 household pets of p1 Test & p2 Test' });
+    expect((badge.parentElement as HTMLElement).style.transform).toBe('translate(125px, 80px)');
+
+    rerender(inRouter({ families, petCounts: null }));
+    expect(within(html).queryByRole('button')).toBeNull();
   });
 });

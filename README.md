@@ -21,6 +21,7 @@ A self-hosted family genealogy web application that puts you in full control of 
 - 📚 **Sources & citations** — document the evidence behind every person and event
 - 📁 **Collections** — curate people, artifacts, events, places, and stories into narrative groupings
 - 📖 **Stories** — preserve oral histories and narrative context that structured records can't hold
+- 🐾 **Pets** — record the family's animals, who they lived with and when, with their photos and stories
 - 📍 **Places** — reusable locations connected to events, people, artifacts, and stories
 - 🔗 **Relationship graph** — connect any two archive records with typed, role-aware relationships, not just family ties
 - 🔍 **Full-text search** across the whole archive — people, artifacts, events, places, stories, claims, collections, and more
