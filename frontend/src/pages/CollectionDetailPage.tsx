@@ -144,7 +144,8 @@ const CollectionDetailPage: React.FC = () => {
 
   return (
     <AppShell navbar={<Navbar />} context="collections">
-      <div className={styles.page}>
+      <div className={styles.detailPage}>
+        <div className={styles.detailPageInner}>
         <Link className={styles.backLink} to="/collections">Back to collections</Link>
         {isLoading ? <div className={styles.empty}>Loading collection...</div> : error || !collection || !form ? <div className={styles.error}>{error ?? 'Collection not found'}</div> : <>
           <header className={styles.header}>
@@ -205,6 +206,7 @@ const CollectionDetailPage: React.FC = () => {
             )}
           </section>
         </>}
+        </div>
       </div>
     </AppShell>
   );

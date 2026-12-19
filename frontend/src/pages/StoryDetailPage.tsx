@@ -148,7 +148,8 @@ const StoryDetailPage: React.FC = () => {
 
   return (
     <AppShell navbar={<Navbar />} context="stories">
-      <div className={styles.page}>
+      <div className={styles.detailPage}>
+        <div className={styles.detailPageInner}>
         <Link className={styles.backLink} to="/stories">Back to stories</Link>
         {isLoading ? <div className={styles.empty}>Loading story...</div> : error || !story || !form ? <div className={styles.error}>{error ?? 'Story not found'}</div> : <>
           <header className={styles.header}><div><p className={styles.eyebrow}>{story.story_type.replace('_', ' ')}</p><h1>{story.title}</h1>{story.summary && <p className={styles.subtitle}>{story.summary}</p>}</div><div className={styles.actions}>{canEdit && <Button variant="ghost" onClick={() => setEditMode((value) => !value)}>{editMode ? 'Cancel' : 'Edit'}</Button>}{canDelete && <Button variant="danger" onClick={handleDelete}>Delete</Button>}</div></header>
@@ -177,6 +178,7 @@ const StoryDetailPage: React.FC = () => {
 
           {canEdit && <section className={styles.detailCard}><div className={styles.sectionTitleRow}><h2>Add to Collection</h2></div><div className={styles.connectBox}><ObjectPicker label="Collection" objectTypes={['collection']} value={collection} onSelect={setCollection} onClear={() => setCollection(null)} /><Input placeholder="Caption" value={collectionCaption} onChange={(event) => setCollectionCaption(event.target.value)} /><Button onClick={handleAddToCollection} disabled={!collection}>Add Story to Collection</Button></div></section>}
         </>}
+        </div>
       </div>
     </AppShell>
   );
