@@ -30,9 +30,22 @@ interface DetailPanelProps {
   /** Opens the person wizard in edit mode. Required, so the Edit button cannot
       silently do nothing the way it did when it had no handler at all. */
   onEditPerson: (personId: string) => void;
+  /* The same relative and home actions the right-click menu offers, shown here
+     so they can be found without guessing at a menu -- and reached on a phone,
+     which has no right-click (#30). Each button appears only when handled. */
+  onAddParent?: (personId: string) => void;
+  onAddSpouse?: (personId: string) => void;
+  onAddChild?: (personId: string) => void;
+  onSetHomePerson?: (personId: string) => void;
 }
 
-const DetailPanel: React.FC<DetailPanelProps> = ({ onEditPerson }) => {
+const DetailPanel: React.FC<DetailPanelProps> = ({
+  onEditPerson,
+  onAddParent,
+  onAddSpouse,
+  onAddChild,
+  onSetHomePerson,
+}) => {
   const { selectedPersonId, nodes, families, setSelectedPerson } = useCanvasStore();
   const [media, setMedia] = useState<PanelMediaItem[]>([]);
   const [mediaLoading, setMediaLoading] = useState(false);
@@ -203,6 +216,35 @@ const DetailPanel: React.FC<DetailPanelProps> = ({ onEditPerson }) => {
           )}
         </div>
       </div>
+
+      {(onAddParent || onAddSpouse || onAddChild || onSetHomePerson) && (
+        <div className={styles.actions}>
+          {(onAddParent || onAddSpouse || onAddChild) && (
+            <div className={styles.actionRow} role="group" aria-label="Add a relative">
+              {onAddParent && (
+                <Button variant="secondary" size="sm" onClick={() => onAddParent(person.id)}>
+                  + Parent
+                </Button>
+              )}
+              {onAddSpouse && (
+                <Button variant="secondary" size="sm" onClick={() => onAddSpouse(person.id)}>
+                  + Spouse
+                </Button>
+              )}
+              {onAddChild && (
+                <Button variant="secondary" size="sm" onClick={() => onAddChild(person.id)}>
+                  + Child
+                </Button>
+              )}
+            </div>
+          )}
+          {onSetHomePerson && (
+            <Button variant="ghost" size="sm" onClick={() => onSetHomePerson(person.id)}>
+              Set as Home Person
+            </Button>
+          )}
+        </div>
+      )}
 
       <div className={styles.footer}>
         <Button variant="ghost" size="sm" onClick={() => setSelectedPerson(null)}>

@@ -87,4 +87,35 @@ describe('DetailPanel', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument());
     expect(screen.getByText('No media')).toBeInTheDocument();
   });
+
+  it('offers add-relative and set-home actions for the selected person', async () => {
+    const onAddParent = vi.fn();
+    const onAddSpouse = vi.fn();
+    const onAddChild = vi.fn();
+    const onSetHomePerson = vi.fn();
+    render(
+      <DetailPanel
+        onEditPerson={vi.fn()}
+        onAddParent={onAddParent}
+        onAddSpouse={onAddSpouse}
+        onAddChild={onAddChild}
+        onSetHomePerson={onSetHomePerson}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '+ Parent' }));
+    await userEvent.click(screen.getByRole('button', { name: '+ Spouse' }));
+    await userEvent.click(screen.getByRole('button', { name: '+ Child' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Set as Home Person' }));
+
+    expect(onAddParent).toHaveBeenCalledWith('person-1');
+    expect(onAddSpouse).toHaveBeenCalledWith('person-1');
+    expect(onAddChild).toHaveBeenCalledWith('person-1');
+    expect(onSetHomePerson).toHaveBeenCalledWith('person-1');
+  });
+
+  it('shows no relative actions when none are supplied', () => {
+    render(<DetailPanel onEditPerson={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: '+ Parent' })).toBeNull();
+  });
 });

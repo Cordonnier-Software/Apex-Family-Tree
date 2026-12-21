@@ -71,7 +71,7 @@ export default function FaqPage() {
               point the canvas at themselves without affecting anyone else.
             </p>
             <p>
-              Change it from any person&rsquo;s page or from the canvas context menu.
+              Change it from any person&rsquo;s page, from the side panel that opens when you click them on the tree, or from the canvas context menu.
             </p>
           </Qa>
 

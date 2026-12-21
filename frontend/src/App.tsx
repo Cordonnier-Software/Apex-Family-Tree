@@ -53,6 +53,7 @@ const MediaPage = React.lazy(() => import('./pages/MediaPage'));
 const AboutPage = React.lazy(() => import('./pages/AboutPage'));
 const FaqPage = React.lazy(() => import('./pages/FaqPage'));
 const GlossaryPage = React.lazy(() => import('./pages/GlossaryPage'));
+const GuidePage = React.lazy(() => import('./pages/GuidePage'));
 const ThemePage = React.lazy(() => import('./pages/ThemePage'));
 const UserSettingsPage = React.lazy(() => import('./pages/UserSettingsPage'));
 
@@ -144,6 +145,7 @@ function App() {
               <Route path="/about" element={<ProtectedRoute><AboutPage /></ProtectedRoute>} />
               <Route path="/faq" element={<ProtectedRoute><FaqPage /></ProtectedRoute>} />
               <Route path="/glossary" element={<ProtectedRoute><GlossaryPage /></ProtectedRoute>} />
+              <Route path="/guide" element={<ProtectedRoute><GuidePage /></ProtectedRoute>} />
               <Route path="/profile/theme" element={<ProtectedRoute><ThemePage /></ProtectedRoute>} />
               <Route path="/profile/settings" element={<ProtectedRoute><UserSettingsPage /></ProtectedRoute>} />
 

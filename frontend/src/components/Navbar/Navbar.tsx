@@ -52,6 +52,7 @@ const USER_MENU_SECTIONS: UserMenuSection[] = [
     label: 'Help',
     items: [
       { label: 'About', path: '/about' },
+      { label: 'Guide', path: '/guide' },
       { label: 'FAQ', path: '/faq' },
       { label: 'Glossary', path: '/glossary' },
       { label: 'GitHub', path: GITHUB_URL, external: true },

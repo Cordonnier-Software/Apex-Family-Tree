@@ -69,11 +69,11 @@ After completing Step 4, you'll be redirected to the **Login** screen. Log in wi
 
 Every user in AFT has a **Home Person** — the individual in the tree that serves as your starting point. When you log in and navigate to the tree canvas, the view automatically centers on your Home Person.
 
-- The Home Person's card is visually distinct: it has a **teal background** and a **HOME badge**
+- On the classic tree (`/tree-classic`) the Home Person's card is visually distinct: a **teal background** and a **HOME badge**
 - You can set any person in the tree as your Home Person
 - Each user can have a different Home Person, so family members each see the tree from their own perspective
 
-> **Tip:** To set a Home Person, right-click on any person card on the canvas and select **Set as home person** (requires Admin or Editor role).
+> **Tip:** To set a Home Person, click any person on the tree and choose **Set as Home Person** in the side panel, or right-click them and pick **Set as Home Person** from the menu. Any signed-in user can set their own.
 
 ---
 
@@ -124,8 +124,8 @@ The main canvas displays your family tree as an interactive SVG visualization:
 | Action | What Happens |
 |---|---|
 | Single click | Selects the person and updates the Detail Panel |
-| Double click | Opens the person edit wizard |
-| Right click | Opens a context menu with actions (edit, add child, add spouse, etc.) |
+| Double click | Opens the person's full page |
+| Right click | Opens a context menu: View Details, Edit Person, Add Parent / Spouse / Child, Set as Home Person |
 
 ### Detail Panel (Right, 230px)
 
@@ -141,7 +141,7 @@ When you select a person card, the right panel displays their details:
 
 Between the navbar and the canvas, a toolbar provides quick actions:
 
-- **+ Create new person** — Opens the person creation wizard
+- **Add Person** — Opens the person creation wizard
 - **Import GEDCOM** — Upload a `.ged` file
 - **Zoom controls** — Zoom in, zoom out, current zoom percentage, and Center view button
 
@@ -153,7 +153,7 @@ Now that you're familiar with the interface, here are the recommended next steps
 
 ### Add Your First Person
 
-Click the **+ Create new person** button in the canvas toolbar to start building your tree. The wizard walks you through four steps: personal info, vital events, relationships, and media. See the [Managing Your Tree Guide](Managing-Your-Tree.md) for a detailed walkthrough.
+Click the **Add Person** button in the canvas toolbar to start building your tree. The wizard walks you through four steps: personal info, vital events, relationships, and media. See the [Managing Your Tree Guide](Managing-Your-Tree.md) for a detailed walkthrough.
 
 ### Import an Existing Tree
 

@@ -4,49 +4,45 @@ This guide covers everything you need to know about building and managing your f
 
 ---
 
-## Understanding the Tree Canvas
+## Understanding the Tree
 
-The family tree canvas is the heart of AFT. It displays your family as an interactive SVG visualization with person cards connected by relationship lines.
+The tree is the first page you see after signing in. It draws your family as cards joined by lines, centred on one person, and redraws around whoever you click.
 
 ### Person Cards
 
-Each person in your tree is represented by a card on the canvas:
+Each person is a card with their photo (or a silhouette), their name and their birth–death years. The card's colour follows the person's recorded sex:
 
-```
-┌─────────────────────────────────┐
-│ [Avatar]  Given name             │
-│           Surname                │
-│           b. 1950 · d. 2020      │
-└─────────────────────────────────┘
-```
-
-Cards are color-coded to help you understand relationships at a glance:
-
-| Card Style | Meaning |
+| Card colour | Meaning |
 |---|---|
-| **Teal background** with teal border and **HOME** badge | Your Home Person |
-| **White** with amber border | Spouse of the selected/home person |
-| **White** with dashed gray border | Sibling |
-| **White** with solid gray border | All other people |
+| **Blue** | Male |
+| **Pink** | Female |
+| **Grey** | Other or unknown |
 
-### Connector Lines
+A small paw badge on a card or between a couple marks pets; see [Recording Pets](#recording-pets).
 
-Relationships are shown as lines between cards:
+### The Focus Person
 
-| Line Style | Meaning |
+The tree always has one **focus person**: the card with the gold ring and the crosshair mark on its corner. Everyone else is drawn in relation to them.
+
+- **Click any card** to make that person the focus. The tree redraws around them and their details open in the side panel.
+- **Hover a card** to see how that person is related to the focus person, and to light up the path of lines between them.
+- The **home** button in the toolbar returns the tree to your [Home Person](#setting-a-home-person).
+
+### Lines
+
+| Line | Meaning |
 |---|---|
-| **Solid line** (vertical) | Parent → Child connection |
-| **Dashed line** | Sibling branch |
-| **Solid line** (horizontal) | Spouse / partner connection |
-| **Small circle** on spouse line | Marriage node (child lines descend from here) |
+| **Horizontal line between two cards** | Spouses or partners |
+| **Line dropping from a couple (or a single parent)** | The children of that family |
 
-### Generation Layout
+### Layout and Depth
 
-The tree is organized in horizontal rows by generation:
+Two controls above the tree change how much it draws:
 
-- **Ancestors** expand **upward** from the Home Person's generation
-- **Descendants** expand **downward**
-- Generation labels ("GEN 1", "GEN 2", etc.) appear on the left side of each row
+- **Layout** — **Vertical** runs ancestors up the page and descendants down it; **Horizontal** runs them left to right.
+- **Depth** — how many generations to draw in each direction from the focus person: 1, 2, 3, 4, 5 or 10. The default is 3.
+
+Deeper trees draw more cards, so on a large archive start shallow and go deeper only where you need to.
 
 ---
 
@@ -56,33 +52,36 @@ The tree is organized in horizontal rows by generation:
 
 | Action | Desktop | Mobile/Tablet |
 |---|---|---|
-| **Pan** (move around) | Click and drag on empty canvas | Touch and drag |
-| **Zoom in/out** | Mouse wheel or trackpad scroll | Pinch to zoom |
-| **Center view** | Click "Center view" in the toolbar | Click "Center view" in the toolbar |
+| **Pan** (move around) | Click and drag on empty background | Touch and drag |
+| **Zoom in/out** | Mouse wheel or the **+** / **–** buttons | Pinch, or the **+** / **–** buttons |
+| **Fit the whole tree** | The **fit** button in the toolbar | The **fit** button in the toolbar |
+| **Return to your home person** | The **home** button in the toolbar | The **home** button in the toolbar |
 
-The zoom range is 50% to 200%. The current zoom percentage is displayed in the canvas toolbar.
+The current zoom percentage is shown in the toolbar.
 
-### Generation Slider
+### Showing Part of the Archive
 
-In the left sidebar, use the **Generations** slider to control how many generations are visible:
+The dropdown in the toolbar switches what the tree shows:
 
-- **Range:** 2 to 6 generations
-- **Default:** 3 generations
-- Adjusting the slider automatically reloads the tree data for the selected depth
+- **All** — everyone connected to the focus person, to the chosen depth
+- **Unconnected People** — people with no recorded relatives, which are easy to lose track of
+- **Unconnected Trees** — branches that are not linked to your Home Person's tree
 
-### Filtering
+Use these when tidying an import: anything listed here still needs a parent, spouse or child linked.
 
-The sidebar also provides filter checkboxes to control which relationships are displayed:
+### Display Mode
 
-- **Ancestors** — Show/hide ancestor generations
-- **Descendants** — Show/hide descendant generations
-- **Spouses** — Show/hide spouse cards
+The full-screen button at the right of the toolbar takes the tree full screen and hides the controls above it, leaving just the chart. Press **Escape** to come back.
+
+### The Classic Tree
+
+The original hand-drawn canvas is kept at `/tree-classic`. It has its own **Generations** slider (up to 10), marks your Home Person with a teal card and a **HOME** badge, and labels each row of generations. The page around it is the same: side panel, right-click menu, search and Add Person all work as described in this guide.
 
 ---
 
 ## Creating a New Person
 
-Click the **+ Create new person** button in the canvas toolbar to open the person creation wizard. You can also click any **+ Add child**, **+ Add spouse**, or **+ Add parent** placeholder card on the canvas — the wizard will open pre-populated with the appropriate relationship.
+Click the **Add Person** button in the canvas toolbar to open the person creation wizard. To add a relative of someone already on the tree, click that person and choose **+ Parent**, **+ Spouse** or **+ Child** in the side panel (or use the same entries in the right-click menu) — the wizard opens with the relationship already set.
 
 The wizard has four steps. You can navigate between steps at any time, and you only need to fill in the fields you know — most fields are optional.
 
@@ -261,14 +260,14 @@ There are several ways to edit a person's information:
 
 ### From the Canvas
 
-- **Double-click** on a person card to open the edit wizard with their current data pre-filled
-- **Right-click** on a person card and select **"Edit person"** from the context menu
+- **Right-click** on a person card and select **Edit Person** from the context menu
+- **Double-click** on a person card to open their full page, which has its own edit controls
 
 ### From the Detail Panel
 
-- Select a person by clicking their card, then click the **Edit** button in the detail panel's action footer
+- Select a person by clicking their card, then click the **Edit** button in the detail panel's footer
 
-The edit wizard uses the same four-step layout as the creation wizard, with all existing data pre-filled. Navigate between steps to update any information, then click **Save**.
+The editor is not the creation wizard: it changes one thing at a time and saves each section on its own, so you do not have to walk through every step to fix a date.
 
 ---
 
@@ -409,35 +408,31 @@ Click a badge to list the pets and open their pages. Turn **Show pets** off abov
 
 ## Using the Context Menu
 
-Right-click (or long-press on mobile) on any person card to open the context menu:
+Right-click on any person card to open the context menu. There is no long-press equivalent on a phone; use the side panel there, which offers the same add-relative and home actions as buttons.
 
-| Action | Description | Who Can Use |
-|---|---|---|
-| **Edit person** | Open the edit wizard | Limited Editor and above |
-| **Add child** | Create a new child for this person | Limited Editor and above |
-| **Add spouse** | Create a new spouse/partner for this person | Limited Editor and above |
-| **Add parent** | Add a parent (only available if fewer than 2 parents are linked) | Limited Editor and above |
-| **Set as home person** | Make this person your Home Person | Admin, Editor |
-| **Copy GEDCOM ID** | Copy the GEDCOM identifier to your clipboard | All users |
-| **View sources** | See all source citations for this person | All users |
-| **Delete person** | Remove this person from the tree (with confirmation) | Admin, Editor |
+| Action | Description |
+|---|---|
+| **View Details** | Open the person's full page |
+| **Edit Person** | Open the editor |
+| **Add Parent** | Create a new person pre-linked as a parent |
+| **Add Spouse** | Create a new person pre-linked as a spouse |
+| **Add Child** | Create a new person pre-linked as a child |
+| **Set as Home Person** | Make this person your Home Person |
 
-> **Warning:** Deleting a person is a significant action. A confirmation dialog will appear asking you to confirm. Deleted persons are soft-deleted (recoverable) rather than permanently removed, to preserve tree integrity.
+Deleting a person is not available from the tree.
 
 ---
 
 ## Setting a Home Person
 
-Your Home Person is the individual that the tree centers on when you first log in or click "Center view." To set a new Home Person:
+Your Home Person is the individual that the tree centers on when you first log in or click the home button. To set a new Home Person:
 
-1. **Right-click** on the person card you want to set as your Home Person
-2. Select **"Set as home person"** from the context menu
+1. **Click** the person on the tree to open the side panel
+2. Choose **Set as Home Person** (or right-click them and pick it from the menu)
 
-The selected person's card will update to show the teal background and **HOME** badge. The tree view will re-center on this person.
+The tree re-centers on this person straight away.
 
-> **Note:** Each user has their own Home Person setting. Changing your Home Person doesn't affect other users.
-
-> **Note:** Setting a Home Person requires **Admin** or **Editor** role.
+> **Note:** Each user has their own Home Person setting. Changing yours doesn't affect other users.
 
 ---
 
@@ -477,18 +472,6 @@ An Admin can turn on a read-only public tree under **Settings → Public Tree**.
 **Researching the gaps:** run a scan in **Tools → Tree Issues** and filter by *Public tree: no dates* or *Public tree: no death on record*. Adding the missing record takes the person off the list at the next scan.
 
 **If nothing can be found:** an Admin can edit the person and set **Public tree** to **Show**. This never publishes living or private people, or recent events.
-
----
-
-## Working with the "+ Add" Placeholder Cards
-
-On the canvas, you'll notice dashed-border cards with a `+` icon near existing people:
-
-- **+ Add child** — Appears below a person or couple
-- **+ Add spouse** — Appears next to a person without a partner
-- **+ Add parent** — Appears above a person with fewer than 2 parents linked
-
-Clicking any of these opens the Create New Person wizard with the relationship **pre-seeded**. For example, clicking "+ Add child" below John and Jane Smith will automatically link the new person as a child of that couple in Step 3 of the wizard.
 
 ---
 
