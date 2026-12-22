@@ -62,6 +62,18 @@
   font-size: var(--font-size-sm);
 }
 
+.treeHint {
+  margin-left: auto;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+}
+
+@media (max-width: 768px) {
+  .treeHint {
+    display: none;
+  }
+}
+
 .chartControls label {
   display: inline-flex;
   align-items: center;

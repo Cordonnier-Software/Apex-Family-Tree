@@ -435,7 +435,15 @@ const TreePage: React.FC<TreePageProps> = ({ renderer = 'family-chart' }) => {
     <div ref={pageContainerRef} className={styles.displayModeContainer}>
     <AppShell
       navbar={<Navbar />}
-      detail={<DetailPanel onEditPerson={openPersonEditor} />}
+      detail={
+        <DetailPanel
+          onEditPerson={openPersonEditor}
+          onAddParent={(id) => openPreLinkedWizard(id, 'parent')}
+          onAddSpouse={(id) => openPreLinkedWizard(id, 'spouse')}
+          onAddChild={(id) => openPreLinkedWizard(id, 'child')}
+          onSetHomePerson={setHomePerson}
+        />
+      }
       showDetail={selectedPersonId !== null}
       context="tree"
       minimal={displayMode}
@@ -522,6 +530,10 @@ const TreePage: React.FC<TreePageProps> = ({ renderer = 'family-chart' }) => {
                 <input type="checkbox" checked={showPets} onChange={(e) => setShowPets(e.target.checked)} />
                 Show pets
               </label>
+              {/* The tree's gestures are invisible, so say them (#30). */}
+              <span className={styles.treeHint}>
+                Click a person for actions · double-click to open their page · right-click for a menu
+              </span>
             </div>
           )}
           {chartPersons.length > 0 && chartMainId && (

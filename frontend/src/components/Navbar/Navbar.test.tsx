@@ -139,6 +139,7 @@ describe('Navbar account menu', () => {
 
   it.each([
     ['About', '/about'],
+    ['Guide', '/guide'],
     ['FAQ', '/faq'],
     ['Glossary', '/glossary'],
     ['Theme', '/profile/theme'],
