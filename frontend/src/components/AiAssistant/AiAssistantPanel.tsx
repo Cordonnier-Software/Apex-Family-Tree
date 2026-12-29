@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAiAssistantStore } from '@/stores/aiAssistantStore';
 import { useAuth } from '@/contexts/AuthContext.js';
+import IntakeChat from './IntakeChat';
 import ProposalCard from './ProposalCard';
 import type { IntakeConflict, IntakeItem, IntakeProposal } from './intakeReview';
 import {
@@ -86,6 +87,8 @@ const IntakeTurn: React.FC<TurnProps> = ({ item: initialItem, pending, error }) 
   const [committing, setCommitting] = useState(false);
   const [commitError, setCommitError] = useState<string | null>(null);
   const [committed, setCommitted] = useState(item.status === 'committed');
+
+  const [replying, setReplying] = useState(false);
 
   const loadProposals = useCallback(async () => {
     const res = await fetch(`/api/v1/intake/${item.id}/proposals`);
@@ -269,12 +272,21 @@ const IntakeTurn: React.FC<TurnProps> = ({ item: initialItem, pending, error }) 
           </div>
         )}
 
+        {(committed || (loaded && proposals.length > 0)) && (
+          <IntakeChat
+            itemId={item.id}
+            open={!committed}
+            onApplied={loadProposals}
+            onPendingChange={setReplying}
+          />
+        )}
+
         {loaded && proposals.length > 0 && !committed && (
           <div className={styles.commitRow}>
             <button
               type="button"
               className={styles.commitButton}
-              disabled={committing || remaining > 0}
+              disabled={committing || replying || remaining > 0}
               onClick={() => void handleCommit()}
             >
               {committing ? 'Committing…' : remaining > 0 ? `Commit (${remaining} undecided)` : 'Commit Accepted'}

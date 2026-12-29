@@ -427,3 +427,59 @@ describe('the source beside its cards (#112)', () => {
     expect(await screen.findByText('The uploaded file was not kept.')).toBeInTheDocument();
   });
 });
+
+describe('talking about a batch (#113)', () => {
+  const fact = {
+    id: 'f1', intake_item_id: 'item-1', proposal_type: 'fact', payload: { citations: [], statement: 'A sailor.', subjectRef: 'p1' },
+    confidence: null, decision: null as string | null, edited_payload: null, committed_object_id: null,
+  };
+  const said = (id: string, role: string, content: string) => ({ id, role, content, created_at: '2026-01-01' });
+
+  function show(status: string, history: ReturnType<typeof said>[], post?: () => Promise<unknown>) {
+    let messages = history;
+    let decision: string | null = null;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/api/v1/intake') return jsonOk({ items: [{ id: 'item-1', source_text: 'x', status, created_at: '2026-01-01', trigger: 'manual' }] });
+      if (url === '/api/v1/intake/item-1/messages') {
+        if (init?.method !== 'POST') return jsonOk({ messages, pending: false });
+        if (post) return post();
+        const { message } = JSON.parse(String(init.body)) as { message: string };
+        messages = [...messages, said('u', 'user', message), said('a', 'assistant', 'Rejected A sailor.')];
+        decision = 'reject';
+        return jsonOk({ jobId: 'j' });
+      }
+      return jsonOk({ proposals: [{ ...fact, decision }], conflicts: [] });
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<AiAssistantPanel />);
+  }
+
+  const box = () => screen.findByRole('textbox', { name: 'Message about this batch' });
+
+  it('sends an instruction, then shows the reply and the changed cards', async () => {
+    show('awaiting_review', []);
+    await userEvent.type(await box(), 'drop the sailor{Enter}');
+
+    expect(await screen.findByText('drop the sailor')).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(await screen.findByText('Rejected A sailor.')).toBeInTheDocument();
+    expect(await screen.findByText('reject')).toBeInTheDocument();
+    expect(await box()).toHaveValue('');
+  });
+
+  it('keeps the draft and says why when a message is refused', async () => {
+    show('awaiting_review', [], () => jsonErr(409, { error: 'Still working on your last message' }));
+    await userEvent.type(await box(), 'accept all');
+    await userEvent.click(screen.getByRole('button', { name: 'Reply' }));
+
+    expect(await screen.findByText('Still working on your last message')).toBeInTheDocument();
+    expect(await box()).toHaveValue('accept all');
+  });
+
+  it('shows the history of a committed batch, with nowhere to type', async () => {
+    show('committed', [said('1', 'user', 'accept all'), said('2', 'assistant', 'Accepted A sailor.')]);
+    expect(await screen.findByText('Accepted A sailor.')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Message about this batch' })).not.toBeInTheDocument();
+  });
+});

@@ -5,6 +5,7 @@
  */
 import { getDatabase } from '../../db/connection.js';
 import { createLLMProvider } from '../../providers/llm/factory.js';
+import { LLMProviderError } from '../../providers/llm/LLMProvider.js';
 import { IntakeRepository } from '../../repositories/IntakeRepository.js';
 import { applyEdit, isEditableField } from './decisions.js';
 import type { IntakeMessage, IntakeProposal, PersonProposalPayload, ProposalPayload } from '../../types/intake.js';
@@ -43,12 +44,18 @@ const REVIEW_SCHEMA = {
 
 const SYSTEM_PROMPT = `You help a genealogist review a batch of proposed facts before any of them is saved.
 You are given the proposals as JSON, the conversation so far, and the reviewer's new message.
-Turn the message into operations on those proposals, and write a reply of one or two
-sentences. Do not list the operations in it: the reviewer is shown what was applied.
-A question gets an answer and no operations.
+Turn the message into operations on those proposals.
+
+Your operations are requests: the server checks each one, may refuse it, and tells the
+reviewer itself what was done. So the reply must never say or imply that anything was
+accepted, rejected, changed or linked. Use it only to answer a question, ask one, or say
+what you left alone and why, in one or two sentences. Leave it empty if there is nothing
+of that kind to say. A question gets an answer and no operations.
+The reviewer never sees the ids (P1, M1): in the reply, name the person or record.
 
 Operations:
-- accept / reject: field and value are null.
+- accept / reject: field and value are null. "Skip", "drop" or "leave out" mean reject: every
+  card has to be decided before anything is saved.
 - edit: field is one of the names under "fields" for that proposal, value is the new value.
   Dates are a year, YYYY-MM-DD, "ABT 1900" (or BEF, AFT, CAL, EST), or "BET 1900 AND 1905".
   relType is spouse_of, parent_of or child_of. An edit also accepts the card.
@@ -193,6 +200,40 @@ export function applyOperations(intakeItemId: string, operations: ReviewOperatio
   })();
 }
 
+/** The reply without the ids only the model was given. */
+export function tidyReply(reply: string, proposals: IntakeProposal[]): string {
+  const names = namesByRef(proposals);
+  return reply
+    .replace(/\s*\((?:[PM]\d+(?:,\s*)?)+\)/g, '')
+    .replace(/,\s*M\d+(?=\))/g, '')
+    .replace(/\bP(\d+)\b/g, (id, n) => {
+      const proposal = proposals[Number(n) - 1];
+      return proposal ? label(current(proposal), names) : id;
+    })
+    .replace(/\bM\d+\b/g, 'that match')
+    .trim();
+}
+
+const PROVIDER_FAILURES: Partial<Record<LLMProviderError['kind'], string>> = {
+  rate_limit: 'the AI provider is busy. Try again in a minute.',
+  timeout: 'the AI provider took too long. Try again.',
+  refusal: 'the model declined that request.',
+  invalid_response: 'the model’s answer could not be read. Try saying it another way.',
+  provider: 'the AI provider could not answer. Try again.',
+};
+
+/** Why a reply failed, without the provider's raw error body. */
+export function failureText(error: unknown): string {
+  if (error instanceof LLMProviderError) {
+    // The app's own auth message (no key set) is already readable.
+    if (error.kind === 'auth') {
+      return /^\d{3} /.test(error.message) ? 'the AI provider rejected the API key. Check it under Settings → AI.' : error.message;
+    }
+    return PROVIDER_FAILURES[error.kind]!;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
 /** Recent turns only: enough to follow "yes, that one" without resending a
  *  long conversation each time. */
 const HISTORY_LIMIT = 10;
@@ -218,10 +259,11 @@ export async function runReview(intakeItemId: string, history: IntakeMessage[], 
       REVIEW_SCHEMA,
     );
     const lines = applyOperations(intakeItemId, result.data.operations ?? []);
-    reply([result.data.reply, ...lines].filter(Boolean).join('\n'));
+    const said = tidyReply(result.data.reply ?? '', repo.findProposalsByItem(intakeItemId));
+    reply([said, ...lines].filter(Boolean).join('\n') || 'Nothing to change.');
     return { data: { applied: lines }, inputTokens: result.inputTokens, outputTokens: result.outputTokens };
   } catch (error) {
-    reply(`I could not do that: ${error instanceof Error ? error.message : String(error)}`);
+    reply(`I could not do that: ${failureText(error)}`);
     throw error;
   }
 }
