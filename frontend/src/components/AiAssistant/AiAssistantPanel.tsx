@@ -3,7 +3,9 @@ import { useAiAssistantStore } from '@/stores/aiAssistantStore';
 import { useAuth } from '@/contexts/AuthContext.js';
 import ProposalCard from './ProposalCard';
 import type { IntakeConflict, IntakeItem, IntakeProposal } from './intakeReview';
-import { unresolvedCount } from './intakeReview';
+import {
+  describeConflict, groupByPerson, personNames, proposalSummary, relatedProposals, turnSummary, unresolvedCount,
+} from './intakeReview';
 import styles from './AiAssistantPanel.module.css';
 
 // 150 attempts at 2s comfortably outlasts the provider client's own 120s
@@ -98,14 +100,39 @@ const IntakeTurn: React.FC<TurnProps> = ({ item: initialItem, pending, error, pr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item.id, item.trigger]);
 
-  const decide = async (proposalId: string, decision: 'accept' | 'edit' | 'reject', editedPayload?: Record<string, unknown>) => {
-    const res = await fetch(`/api/v1/intake/${item.id}/proposals/${proposalId}`, {
+  const [decisionError, setDecisionError] = useState<string | null>(null);
+
+  const post = async (path: string, body: unknown) => {
+    const res = await fetch(`/api/v1/intake/${item.id}/${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ decision, editedPayload }),
+      body: JSON.stringify(body),
     });
-    if (res.ok) void loadProposals();
+    if (!res.ok) {
+      const failure = await res.json().catch(() => ({})) as { error?: string };
+      throw new Error(failure.error ?? 'Could not save that decision');
+    }
   };
+
+  // Reloads even after a failure: part of a run of decisions may have saved.
+  const save = async (work: () => Promise<void>) => {
+    setDecisionError(null);
+    try {
+      await work();
+    } catch (err) {
+      setDecisionError(err instanceof Error ? err.message : 'Could not save that decision');
+    }
+    await loadProposals();
+  };
+
+  const decide = (proposalId: string, decision: 'accept' | 'edit' | 'reject', editedPayload?: Record<string, unknown>) =>
+    save(() => post(`proposals/${proposalId}`, { decision, editedPayload }));
+
+  const acceptUnmatched = () => save(() => post('decisions', { mode: 'accept_unmatched' }));
+
+  const rejectAll = (targets: IntakeProposal[]) => save(async () => {
+    for (const target of targets) await post(`proposals/${target.id}`, { decision: 'reject' });
+  });
 
   const handleCommit = async () => {
     setCommitting(true);
@@ -129,6 +156,10 @@ const IntakeTurn: React.FC<TurnProps> = ({ item: initialItem, pending, error, pr
   const selfPending = item.status === 'pending' || item.status === 'extracting';
   const isPending = pending || (item.trigger === 'suggested' && selfPending);
   const effectiveError = error ?? selfError;
+  const names = personNames(proposals);
+  // The same rule the server applies: a possible match keeps its own review.
+  const canBulkAccept = !committed && proposals.some((proposal) => !proposal.decision
+    && !(proposal.proposal_type === 'person' && ((proposal.payload.matches as unknown[] | undefined)?.length ?? 0) > 0));
 
   return (
     <div className={styles.turn}>
@@ -164,24 +195,48 @@ const IntakeTurn: React.FC<TurnProps> = ({ item: initialItem, pending, error, pr
           <p className={styles.muted}>No citable facts found in this source.</p>
         )}
 
-        {proposals.map((proposal) => (
-          <ProposalCard
-            key={proposal.id}
-            proposal={proposal}
-            disabled={committed}
-            onDecide={(decision, editedPayload) => void decide(proposal.id, decision, editedPayload)}
-          />
+        {proposals.length > 0 && <p className={styles.turnSummary}>{turnSummary(proposals)}</p>}
+
+        {canBulkAccept && (
+          <button type="button" className={styles.bulkButton} onClick={() => void acceptUnmatched()}>
+            Accept all except matched people
+          </button>
+        )}
+
+        {groupByPerson(proposals).map((group) => (
+          <section key={group.key} className={styles.personGroup}>
+            <h3 className={styles.personHeading}>{group.title}</h3>
+            {group.proposals.map((proposal) => {
+              const dependents = !committed && proposal.proposal_type === 'person' && proposal.decision === 'reject'
+                ? relatedProposals(proposal, proposals).filter((related) => related.decision !== 'reject')
+                : [];
+              return (
+                <React.Fragment key={proposal.id}>
+                  <ProposalCard
+                    proposal={proposal}
+                    summary={proposalSummary(proposal, names)}
+                    disabled={committed}
+                    onDecide={(decision, editedPayload) => void decide(proposal.id, decision, editedPayload)}
+                  />
+                  {dependents.length > 0 && (
+                    <button type="button" className={styles.smallButtonDanger} onClick={() => void rejectAll(dependents)}>
+                      Also reject {dependents.length} related item{dependents.length === 1 ? '' : 's'}
+                    </button>
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </section>
         ))}
+
+        {decisionError && <p className={styles.error}>{decisionError}</p>}
 
         {conflicts.length > 0 && (
           <div className={styles.conflictBanner}>
-            <strong>{conflicts.length} conflict{conflicts.length === 1 ? '' : 's'}</strong> found at commit —
-            neither value was chosen automatically.
+            <strong>{conflicts.length} conflict{conflicts.length === 1 ? '' : 's'}</strong> found at commit.
             <ul>
               {conflicts.map((conflict) => (
-                <li key={conflict.id}>
-                  {conflict.field_name}: existing “{conflict.existing_value ?? '—'}” vs. incoming “{conflict.incoming_value ?? '—'}”
-                </li>
+                <li key={conflict.id}>{describeConflict(conflict, proposals, names)}</li>
               ))}
             </ul>
           </div>

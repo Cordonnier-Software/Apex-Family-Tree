@@ -234,3 +234,67 @@ describe('AiAssistantPanel', () => {
     expect(await screen.findByText('John Smith was a sailor.')).toBeInTheDocument();
   });
 });
+
+describe('reviewing a batch (#112)', () => {
+  const card = (id: string, type: string, payload: Record<string, unknown>) => ({
+    id, intake_item_id: 'item-1', proposal_type: type, payload: { citations: [], ...payload },
+    confidence: null, decision: null as string | null, edited_payload: null, committed_object_id: null,
+  });
+
+  let proposals: ReturnType<typeof card>[];
+  let posted: { url: string; body: unknown }[];
+
+  beforeEach(() => {
+    posted = [];
+    proposals = [
+      card('john', 'person', { ref: 'person_1', givenName: 'John', surname: 'Smith', matches: [] }),
+      card('born', 'event', { personRef: 'person_1', eventType: 'birth', date: '1920' }),
+    ];
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as { decision?: string };
+        posted.push({ url, body });
+        if (url.endsWith('/decisions')) proposals = proposals.map((p) => ({ ...p, decision: 'accept' }));
+        else proposals = proposals.map((p) => (url.endsWith(`/${p.id}`) ? { ...p, decision: body.decision! } : p));
+        return jsonOk({});
+      }
+      if (url === '/api/v1/intake') {
+        return jsonOk({ items: [{ id: 'item-1', source_text: 'John Smith.', status: 'awaiting_review', created_at: '2026-01-01', trigger: 'manual' }] });
+      }
+      return jsonOk({ proposals, conflicts: [] });
+    });
+  });
+
+  it('summarizes the turn and accepts everything unmatched in one click', async () => {
+    render(<AiAssistantPanel />);
+    expect(await screen.findByText('Found 1 person, 1 event.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'John Smith' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Accept all except matched people' }));
+
+    expect(posted).toEqual([{ url: '/api/v1/intake/item-1/decisions', body: { mode: 'accept_unmatched' } }]);
+    expect(await screen.findByRole('button', { name: 'Commit Accepted' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Accept all except matched people' })).not.toBeInTheDocument();
+  });
+
+  it('offers to reject what depends on a rejected person', async () => {
+    render(<AiAssistantPanel />);
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Reject' }))[0]);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Also reject 1 related item' }));
+
+    expect(posted.map((p) => p.url)).toEqual(['/api/v1/intake/item-1/proposals/john', '/api/v1/intake/item-1/proposals/born']);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /also reject/i })).not.toBeInTheDocument());
+  });
+
+  it('shows why a decision was refused', async () => {
+    render(<AiAssistantPanel />);
+    const accept = (await screen.findAllByRole('button', { name: 'Accept' }))[0];
+    fetchMock.mockImplementationOnce(() => jsonErr(409, { error: 'This intake item is no longer awaiting review' }));
+
+    await userEvent.click(accept);
+
+    expect(await screen.findByText('This intake item is no longer awaiting review')).toBeInTheDocument();
+  });
+});
+

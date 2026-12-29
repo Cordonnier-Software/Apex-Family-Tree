@@ -54,16 +54,56 @@ export function unresolvedCount(proposals: IntakeProposal[]): number {
   return proposals.filter((proposal) => !proposal.decision).length;
 }
 
-export function proposalSummary(proposal: IntakeProposal): string {
-  const payload = proposal.edited_payload ?? proposal.payload;
+export interface PersonMatch {
+  personId: string;
+  score: number;
+  reasons: string[];
+  displayName: string;
+  birthYear: number | null;
+}
+
+const UNKNOWN_PERSON = 'Unknown person';
+
+export function effectivePayload(proposal: IntakeProposal): Record<string, unknown> {
+  return proposal.edited_payload ?? proposal.payload;
+}
+
+function personName(proposal: IntakeProposal): string {
+  const payload = effectivePayload(proposal);
+  // Attached to someone in the tree, their name there is what stands: commit
+  // ignores the card's own.
+  const matches = (payload.matches ?? []) as PersonMatch[];
+  const attached = matches.find((match) => match.personId === payload.existingPersonId);
+  if (attached) return attached.displayName;
+  return [payload.givenName, payload.surname].filter(Boolean).join(' ') || 'Unnamed person';
+}
+
+/** The model's refs ("person_1") to names, from the person cards of a turn. */
+export function personNames(proposals: IntakeProposal[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const proposal of proposals) {
+    const ref = proposal.payload.ref as string | undefined;
+    if (proposal.proposal_type === 'person' && ref && !names.has(ref)) names.set(ref, personName(proposal));
+  }
+  return names;
+}
+
+const RELATION_PHRASES: Record<string, string> = {
+  spouse_of: 'is the spouse of',
+  parent_of: 'is a parent of',
+  child_of: 'is a child of',
+};
+
+export function proposalSummary(proposal: IntakeProposal, names: Map<string, string> = new Map()): string {
+  const payload = effectivePayload(proposal);
+  const nameOf = (ref: unknown) => names.get(String(ref)) ?? UNKNOWN_PERSON;
   switch (proposal.proposal_type) {
-    case 'person': {
-      const given = String(payload.givenName ?? '');
-      const surname = String(payload.surname ?? '');
-      return [given, surname].filter(Boolean).join(' ') || 'Unnamed person';
+    case 'person':
+      return personName(proposal);
+    case 'relationship': {
+      const relType = String(payload.relType ?? '');
+      return `${nameOf(payload.personARef)} ${RELATION_PHRASES[relType] ?? relType} ${nameOf(payload.personBRef)}`;
     }
-    case 'relationship':
-      return `${String(payload.personARef ?? '?')} — ${String(payload.relType ?? '')} — ${String(payload.personBRef ?? '?')}`;
     case 'event':
       return `${String(payload.eventType ?? 'event')}${payload.date ? ` (${String(payload.date)})` : ''}`;
     case 'fact':
@@ -71,4 +111,81 @@ export function proposalSummary(proposal: IntakeProposal): string {
     default:
       return 'Proposal';
   }
+}
+
+const KINDS: [ProposalType, string, string][] = [
+  ['person', 'person', 'people'],
+  ['relationship', 'relationship', 'relationships'],
+  ['event', 'event', 'events'],
+  ['fact', 'fact', 'facts'],
+];
+
+export function turnSummary(proposals: IntakeProposal[]): string {
+  const counts = KINDS.flatMap(([type, one, many]) => {
+    const n = proposals.filter((proposal) => proposal.proposal_type === type).length;
+    return n ? [`${n} ${n === 1 ? one : many}`] : [];
+  });
+  return `Found ${counts.join(', ')}.`;
+}
+
+/** The person a card is filed under. A relationship goes under its first. */
+function subjectRef(proposal: IntakeProposal): string {
+  const payload = proposal.payload;
+  return String(payload.ref ?? payload.personARef ?? payload.personRef ?? payload.subjectRef ?? '');
+}
+
+export interface PersonGroup {
+  key: string;
+  title: string;
+  proposals: IntakeProposal[];
+}
+
+export function groupByPerson(proposals: IntakeProposal[]): PersonGroup[] {
+  const groups: PersonGroup[] = [...personNames(proposals)].map(([ref, name]) => ({ key: ref, title: name, proposals: [] }));
+  const unknown: PersonGroup = { key: '', title: UNKNOWN_PERSON, proposals: [] };
+  const byRef = new Map(groups.map((group) => [group.key, group]));
+
+  // Person cards first, so each heads its own group.
+  const ordered = [...proposals].sort((a, b) => Number(b.proposal_type === 'person') - Number(a.proposal_type === 'person'));
+  for (const proposal of ordered) (byRef.get(subjectRef(proposal)) ?? unknown).proposals.push(proposal);
+
+  return [...groups, unknown].filter((group) => group.proposals.length > 0);
+}
+
+/** The relationships, events and facts that cannot be committed without this
+ *  person. */
+export function relatedProposals(person: IntakeProposal, proposals: IntakeProposal[]): IntakeProposal[] {
+  const ref = person.payload.ref;
+  return proposals.filter((proposal) => {
+    const payload = proposal.payload;
+    return proposal.proposal_type !== 'person'
+      && [payload.personARef, payload.personBRef, payload.personRef, payload.subjectRef].includes(ref);
+  });
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  birthDate: 'birth date', deathDate: 'death date', birthPlace: 'birth place', deathPlace: 'death place',
+};
+
+const NOT_SAVED: Record<string, string> = {
+  citations: 'its quote was not found in the source',
+  personARef: 'a person it refers to was not added',
+  personBRef: 'a person it refers to was not added',
+  personRef: 'a person it refers to was not added',
+  subjectRef: 'a person it refers to was not added',
+  existingPersonId: 'the matched person is no longer in the tree',
+  relType: 'it is unclear which family the child belongs to',
+};
+
+/** A commit conflict in words. The stored values can be refs, ids or raw JSON,
+ *  so only dates and places are quoted. */
+export function describeConflict(conflict: IntakeConflict, proposals: IntakeProposal[], names: Map<string, string>): string {
+  const proposal = proposals.find((p) => p.id === conflict.proposal_id);
+  const subject = proposal ? proposalSummary(proposal, names) : 'A proposal';
+  const reason = NOT_SAVED[conflict.field_name];
+  if (reason) return `${subject}: not saved, because ${reason}.`;
+
+  const person = (proposal && names.get(subjectRef(proposal))) || subject;
+  const field = FIELD_LABELS[conflict.field_name] ?? conflict.field_name;
+  return `${person}, ${field}: “${conflict.incoming_value ?? '—'}” was not saved; it conflicts with “${conflict.existing_value ?? '—'}”.`;
 }
