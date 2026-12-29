@@ -115,6 +115,17 @@ export interface IntakeProposal {
   decided_at: string | null;
 }
 
+/** One side of the conversation about a batch (#113). */
+export interface IntakeMessage {
+  id: string;
+  intake_item_id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  ai_job_id: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
 export interface IntakeConflict {
   id: string;
   intake_item_id: string;

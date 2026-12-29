@@ -1237,6 +1237,8 @@ Admin or editor, with the `ai_intake` feature flag on. Base path `/api/v1/intake
 | `GET /:id/proposals` | Proposed facts and any conflicts |
 | `POST /:id/proposals/:proposalId` | Decide one: `{ "decision": "accept" \| "edit" \| "reject", "editedPayload": {} }` |
 | `POST /:id/decisions` | `{ "mode": "accept_unmatched" }` accepts every undecided proposal except people who may already be in the tree. Returns `{ "accepted": n }` |
+| `GET /:id/messages` | The conversation about this submission, and whether a reply is `pending` |
+| `POST /:id/messages` | `{ "message": "..." }` (up to 2000 characters). The assistant turns it into decisions and edits on the staged facts; nothing is committed. `409` while a reply is pending |
 | `POST /:id/commit` | Write the accepted facts to the tree. Every proposal must be decided |
 | `POST /scan-suggestions` | Admin only. Propose facts from transcribed artifacts |
 

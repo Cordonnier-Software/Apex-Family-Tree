@@ -28,6 +28,11 @@ function fieldError(field: string, kind: FieldKind, value: unknown): string | nu
   return null;
 }
 
+/** The fields an edit may name, other than the choice of existing person. */
+export function isEditableField(type: ProposalType, field: string): boolean {
+  return field !== 'existingPersonId' && Object.hasOwn(EDITABLE[type], field);
+}
+
 /** The payload to store for an edit, or why it cannot be stored. A value the
  *  reviewer left as extracted is not judged: the model's own output must not
  *  block picking a match. */

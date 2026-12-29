@@ -1,5 +1,5 @@
 import { BaseRepository } from './base.js';
-import type { IntakeConflict, IntakeItem, IntakeProposal, ProposalDecision, ProposalPayload, ProposalType, RawProposal } from '../types/intake.js';
+import type { IntakeConflict, IntakeItem, IntakeProposal, ProposalDecision, ProposalPayload, ProposalType, RawProposal, IntakeMessage } from '../types/intake.js';
 
 interface IntakeProposalRow {
   id: string;
@@ -165,6 +165,21 @@ export class IntakeRepository extends BaseRepository {
 
   setCommittedObjectId(proposalId: string, objectId: string): void {
     this.db.prepare('UPDATE intake_proposals SET committed_object_id = ? WHERE id = ?').run(objectId, proposalId);
+  }
+
+  createMessage(data: Pick<IntakeMessage, 'intake_item_id' | 'role' | 'content' | 'ai_job_id' | 'created_by'>): IntakeMessage {
+    const id = this.generateId();
+    this.db.prepare(
+      `INSERT INTO intake_messages (id, intake_item_id, role, content, ai_job_id, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, data.intake_item_id, data.role, data.content, data.ai_job_id, data.created_by, this.now());
+    return this.db.prepare('SELECT * FROM intake_messages WHERE id = ?').get(id) as IntakeMessage;
+  }
+
+  /** In the order written: timestamps can tie, rowid cannot. */
+  findMessagesByItem(intakeItemId: string): IntakeMessage[] {
+    return this.db.prepare('SELECT * FROM intake_messages WHERE intake_item_id = ? ORDER BY rowid')
+      .all(intakeItemId) as IntakeMessage[];
   }
 
   createConflict(data: {
