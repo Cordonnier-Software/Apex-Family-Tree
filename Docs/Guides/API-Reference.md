@@ -1241,6 +1241,7 @@ Admin or editor, with the `ai_intake` feature flag on. Base path `/api/v1/intake
 
 Decisions return `409` once the submission is no longer awaiting review. An edit may change
 names, dates, places, types and statements; references and citations stay as extracted.
+A later accept or reject keeps the saved edit.
 Edited dates must be a year, `YYYY-MM-DD`, `ABT`/`BEF`/`AFT`/`CAL`/`EST` followed by one of
 those, or `BET x AND y`.
 

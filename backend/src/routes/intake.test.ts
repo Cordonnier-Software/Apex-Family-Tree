@@ -426,3 +426,22 @@ describe('intake review decisions (#112)', () => {
   });
 });
 
+
+describe('intake edits outlive later decisions (#112)', () => {
+  it('keeps a saved edit through reject and accept', async () => {
+    const repo = new IntakeRepository();
+    const item = repo.createItem({ created_by: 'user-1', source_text: 'John Smith', source_hash: 'h2' });
+    repo.setStatus(item.id, 'awaiting_review');
+    const [proposal] = repo.createProposals(item.id, [{
+      proposal_type: 'event', confidence: null,
+      payload: { type: 'event', personRef: 'p1', eventType: 'birth', date: '1920', place: null, citations: [] },
+    }]);
+    const url = `/api/v1/intake/${item.id}/proposals/${proposal.id}`;
+
+    await request(buildApp()).post(url).send({ decision: 'edit', editedPayload: { ...proposal.payload, date: '1921' } });
+    await request(buildApp()).post(url).send({ decision: 'reject' });
+    await request(buildApp()).post(url).send({ decision: 'accept' });
+
+    expect(repo.findProposalById(proposal.id)).toMatchObject({ decision: 'accept', edited_payload: { date: '1921' } });
+  });
+});

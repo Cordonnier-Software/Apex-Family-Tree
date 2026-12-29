@@ -115,18 +115,26 @@ const IntakeTurn: React.FC<TurnProps> = ({ item: initialItem, pending, error, pr
   };
 
   // Reloads even after a failure: part of a run of decisions may have saved.
-  const save = async (work: () => Promise<void>) => {
+  const attempt = async (work: () => Promise<void>): Promise<string | null> => {
     setDecisionError(null);
+    let failure: string | null = null;
     try {
       await work();
     } catch (err) {
-      setDecisionError(err instanceof Error ? err.message : 'Could not save that decision');
+      failure = err instanceof Error ? err.message : 'Could not save that decision';
     }
     await loadProposals();
+    return failure;
   };
 
-  const decide = (proposalId: string, decision: 'accept' | 'edit' | 'reject', editedPayload?: Record<string, unknown>) =>
-    save(() => post(`proposals/${proposalId}`, { decision, editedPayload }));
+  const save = async (work: () => Promise<void>) => setDecisionError(await attempt(work));
+
+  /** A refused edit goes back to its card; anything else is shown on the turn. */
+  const decide = async (proposalId: string, decision: 'accept' | 'edit' | 'reject', editedPayload?: Record<string, unknown>) => {
+    const failure = await attempt(() => post(`proposals/${proposalId}`, { decision, editedPayload }));
+    if (decision !== 'edit') setDecisionError(failure);
+    return failure;
+  };
 
   const acceptUnmatched = () => save(() => post('decisions', { mode: 'accept_unmatched' }));
 
@@ -216,7 +224,7 @@ const IntakeTurn: React.FC<TurnProps> = ({ item: initialItem, pending, error, pr
                     proposal={proposal}
                     summary={proposalSummary(proposal, names)}
                     disabled={committed}
-                    onDecide={(decision, editedPayload) => void decide(proposal.id, decision, editedPayload)}
+                    onDecide={(decision, editedPayload) => decide(proposal.id, decision, editedPayload)}
                   />
                   {dependents.length > 0 && (
                     <button type="button" className={styles.smallButtonDanger} onClick={() => void rejectAll(dependents)}>
