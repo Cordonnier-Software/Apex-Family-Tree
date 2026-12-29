@@ -1233,6 +1233,7 @@ Admin or editor, with the `ai_intake` feature flag on. Base path `/api/v1/intake
 | `GET /` | Recent submissions |
 | `POST /` | Submit `{ "text": "..." }`, or multipart with `file` and optional `text`. Returns `202` with `intakeItemId` |
 | `GET /:id` | Submission status |
+| `GET /:id/file` | The source file, pending or committed. Images and PDFs open in the browser; other types download |
 | `GET /:id/proposals` | Proposed facts and any conflicts |
 | `POST /:id/proposals/:proposalId` | Decide one: `{ "decision": "accept" \| "edit" \| "reject", "editedPayload": {} }` |
 | `POST /:id/decisions` | `{ "mode": "accept_unmatched" }` accepts every undecided proposal except people who may already be in the tree. Returns `{ "accepted": n }` |

@@ -99,8 +99,27 @@
   font-size: 0.875rem;
 }
 
-.userBubbleFile {
+/* Full width, so cards scrolling beneath do not show beside the document. */
+.sourcePreview {
+  position: sticky;
+  top: -1rem;
+  z-index: 1;
   display: flex;
+  padding: 0.25rem 0;
+  background-color: var(--color-bg-primary);
+}
+
+a.sourcePreview.fileChip {
+  padding: 0.25rem 0.5rem;
+}
+
+.sourceTranscript {
+  margin: 0;
+  max-height: 10rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
 }
 
 .userBubbleImage {

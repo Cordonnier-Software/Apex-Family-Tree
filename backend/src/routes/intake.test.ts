@@ -445,3 +445,61 @@ describe('intake edits outlive later decisions (#112)', () => {
     expect(repo.findProposalById(proposal.id)).toMatchObject({ decision: 'accept', edited_payload: { date: '1921' } });
   });
 });
+
+describe('intake source file (#112)', () => {
+  function seedItem(file: { name: string; type: string } | null, status: 'awaiting_review' | 'committed' = 'awaiting_review') {
+    const repo = new IntakeRepository();
+    let filePath: string | undefined;
+    if (file) {
+      filePath = path.join(dataDir, file.name);
+      fs.writeFileSync(filePath, 'bytes');
+    }
+    const item = repo.createItem({
+      created_by: 'user-1', source_text: '', source_hash: `h-${file?.name ?? 'none'}`,
+      source_file_path: filePath, source_file_mime_type: file?.type, source_file_original_name: file?.name,
+    });
+    repo.setStatus(item.id, status);
+    return { repo, item };
+  }
+
+  const get = (itemId: string, role: Role = 'editor') => request(buildApp(role)).get(`/api/v1/intake/${itemId}/file`);
+
+  it.each([['scan.jpg', 'image/jpeg'], ['letter.pdf', 'application/pdf']])('serves a staged %s in the browser', async (name, type) => {
+    const res = await get(seedItem({ name, type }).item.id);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain(type);
+    expect(res.headers['content-disposition']).toContain('inline');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+  });
+
+  it('offers any other type as a download', async () => {
+    const res = await get(seedItem({ name: 'page.html', type: 'text/html' }).item.id);
+    expect(res.headers['content-disposition']).toContain('attachment');
+  });
+
+  it('serves the source artifact\'s file once the item is committed', async () => {
+    const { repo, item } = seedItem(null, 'committed');
+    const stored = path.join(dataDir, 'kept.jpg');
+    fs.writeFileSync(stored, 'bytes');
+    db.prepare("INSERT INTO archive_objects (id, object_type, title) VALUES ('art1', 'artifact', 'Scan')").run();
+    db.prepare("INSERT INTO artifacts (id, artifact_type_id) VALUES ('art1', 'artifact_type_document')").run();
+    db.prepare("INSERT INTO artifact_files (id, artifact_id, file_role, storage_path, original_filename, mime_type) VALUES ('f1', 'art1', 'primary', ?, 'kept.jpg', 'image/jpeg')").run(stored);
+    repo.setSourceArtifact(item.id, 'art1');
+
+    expect((await get(item.id)).status).toBe(200);
+    const list = await request(buildApp()).get('/api/v1/intake');
+    expect(list.body.items[0].source_preview).toEqual({ name: 'kept.jpg', mime_type: 'image/jpeg' });
+  });
+
+  it('404s when there is no file, and reports none', async () => {
+    const { item } = seedItem(null);
+    expect((await get(item.id)).status).toBe(404);
+    expect((await get('nope')).status).toBe(404);
+    const res = await request(buildApp()).get(`/api/v1/intake/${item.id}`);
+    expect(res.body.item.source_preview).toBeNull();
+  });
+
+  it('403s for a viewer', async () => {
+    expect((await get(seedItem({ name: 'scan.jpg', type: 'image/jpeg' }).item.id, 'viewer')).status).toBe(403);
+  });
+});
