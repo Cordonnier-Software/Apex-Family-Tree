@@ -298,3 +298,102 @@ describe('reviewing a batch (#112)', () => {
   });
 });
 
+
+describe('inline editing (#112)', () => {
+  type Card = {
+    id: string; intake_item_id: string; proposal_type: string; payload: Record<string, unknown>;
+    confidence: null; decision: string | null; edited_payload: Record<string, unknown> | null; committed_object_id: null;
+  };
+  const card = (type: string, payload: Record<string, unknown>, extra: Partial<Card> = {}): Card => ({
+    id: 'c1', intake_item_id: 'item-1', proposal_type: type, payload: { citations: [], ...payload },
+    confidence: null, decision: null, edited_payload: null, committed_object_id: null, ...extra,
+  });
+  const match = { personId: 'x', score: 82, reasons: [], displayName: 'Alexander Sample', birthYear: null };
+  const person = { ref: 'person_1', givenName: 'Alex', surname: 'Sample', birthDate: '1900', deathDate: null, matches: [] };
+
+  let posted: { decision: string; editedPayload?: Record<string, unknown> }[];
+
+  function show(proposal: Card, refusal?: string) {
+    posted = [];
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        posted.push(JSON.parse(String(init.body)));
+        return refusal ? jsonErr(400, { error: refusal }) : jsonOk({});
+      }
+      if (url === '/api/v1/intake') {
+        return jsonOk({ items: [{ id: 'item-1', source_text: 'x', status: 'awaiting_review', created_at: '2026-01-01', trigger: 'manual' }] });
+      }
+      return jsonOk({ proposals: [proposal], conflicts: [] });
+    });
+    render(<AiAssistantPanel />);
+  }
+
+  const openEditor = async () => userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+
+  it('shows a person card’s dates and saves a corrected one', async () => {
+    show(card('person', person));
+    expect(await screen.findByText('born 1900')).toBeInTheDocument();
+    await openEditor();
+
+    const birth = screen.getByLabelText('Birth date');
+    await userEvent.clear(birth);
+    await userEvent.type(birth, '1901');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(posted).toMatchObject([{ decision: 'edit', editedPayload: { birthDate: '1901', givenName: 'Alex' } }]);
+  });
+
+  it('edits an event’s type, date and place', async () => {
+    show(card('event', { personRef: 'person_1', eventType: 'birth', date: '1920', place: 'Boston' }));
+    expect(await screen.findByText('Boston')).toBeInTheDocument();
+    await openEditor();
+
+    await userEvent.clear(screen.getByLabelText('Place'));
+    await userEvent.type(screen.getByLabelText('Place'), 'Salem');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(posted).toMatchObject([{ editedPayload: { eventType: 'birth', date: '1920', place: 'Salem' } }]);
+  });
+
+  it('changes a relationship type', async () => {
+    show(card('relationship', { personARef: 'person_1', personBRef: 'person_2', relType: 'parent_of' }));
+    await openEditor();
+
+    await userEvent.selectOptions(screen.getByLabelText('Relationship'), 'child_of');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(posted).toMatchObject([{ editedPayload: { relType: 'child_of' } }]);
+  });
+
+  it('keeps the form open with the refusal beside the field', async () => {
+    show(card('person', person), 'birthDate must be a year');
+    await openEditor();
+    await userEvent.type(screen.getByLabelText('Birth date'), 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Birth date must be a year')).toBeInTheDocument();
+    expect(screen.getByLabelText('Birth date')).toHaveValue('1900x');
+    expect(screen.getByLabelText('Birth date')).toHaveAccessibleDescription('Birth date must be a year');
+  });
+
+  it('locks the name once attached to a match, and lets the match be cleared', async () => {
+    const payload = { ...person, matches: [match] };
+    show(card('person', payload, { decision: 'edit', edited_payload: { ...payload, citations: [], existingPersonId: 'x' } }));
+    expect(await screen.findByRole('button', { name: /Alexander Sample/, pressed: true })).toBeInTheDocument();
+
+    await openEditor();
+    expect(screen.getByLabelText('Given name')).toBeDisabled();
+    expect(screen.getByLabelText('Surname')).toBeDisabled();
+    expect(screen.getByText(/recorded as a conflict/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create a new person instead' }));
+    expect(posted).toMatchObject([{ decision: 'edit', editedPayload: { existingPersonId: null } }]);
+  });
+
+  it('says that saving an undecided matched card creates a new person', async () => {
+    show(card('person', { ...person, matches: [match] }));
+    await openEditor();
+    expect(screen.getByRole('button', { name: 'Save as new person' })).toBeInTheDocument();
+  });
+});

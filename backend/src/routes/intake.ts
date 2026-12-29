@@ -190,7 +190,8 @@ intakeRouter.post('/:id/proposals/:proposalId', requireRole('admin', 'editor'), 
     return;
   }
 
-  let editedPayload: ProposalPayload | null = null;
+  // Accepting or rejecting leaves an earlier correction in place.
+  let editedPayload: ProposalPayload | null = proposal.edited_payload;
   if (decision === 'edit') {
     const result = applyEdit(proposal.payload, req.body.editedPayload as Record<string, unknown>);
     if ('error' in result) {
