@@ -1224,6 +1224,31 @@ Register using an invitation token.
 
 ---
 
+## AI Intake Endpoints
+
+Admin or editor, with the `ai_intake` feature flag on. Base path `/api/v1/intake`.
+
+| Route | What it does |
+|---|---|
+| `GET /` | Recent submissions |
+| `POST /` | Submit `{ "text": "..." }`, or multipart with `file` and optional `text`. Returns `202` with `intakeItemId` |
+| `GET /:id` | Submission status |
+| `GET /:id/proposals` | Proposed facts and any conflicts |
+| `POST /:id/proposals/:proposalId` | Decide one: `{ "decision": "accept" \| "edit" \| "reject", "editedPayload": {} }` |
+| `POST /:id/decisions` | `{ "mode": "accept_unmatched" }` accepts every undecided proposal except people who may already be in the tree. Returns `{ "accepted": n }` |
+| `POST /:id/commit` | Write the accepted facts to the tree. Every proposal must be decided |
+| `POST /scan-suggestions` | Admin only. Propose facts from transcribed artifacts |
+
+Decisions return `409` once the submission is no longer awaiting review. An edit may change
+names, dates, places, types and statements; references and citations stay as extracted.
+Edited dates must be a year, `YYYY-MM-DD`, `ABT`/`BEF`/`AFT`/`CAL`/`EST` followed by one of
+those, or `BET x AND y`.
+
+A commit saves at most one birth and one death per person and never overwrites a date or
+place already in the tree; differences are returned as conflicts.
+
+---
+
 ## Related Docs
 
 - [Architecture](Architecture.md) — System design and component overview

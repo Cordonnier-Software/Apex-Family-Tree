@@ -5,12 +5,16 @@ import { createPreImportBackup } from '../backup.js';
 import { createLogger } from '../logger.js';
 import { recordBulk } from '../audit.js';
 import { hasVerifiedCitation, verifyCitations } from './citationVerification.js';
+import { isCorrection } from './decisions.js';
+import { datesAgree, isCoveredBy } from './dates.js';
+import { resolveVital, vitalType, type VitalStatement, type VitalType } from './vitals.js';
 import { IntakeRepository } from '../../repositories/IntakeRepository.js';
 import { PersonRepository } from '../../repositories/PersonRepository.js';
 import { EventRepository } from '../../repositories/EventRepository.js';
 import { FamilyRepository } from '../../repositories/FamilyRepository.js';
 import { ClaimRepository } from '../../repositories/ClaimRepository.js';
 import { ArtifactRepository } from '../../repositories/ArtifactRepository.js';
+import { ArchiveObjectRepository } from '../../repositories/ArchiveObjectRepository.js';
 import { MediaRepository } from '../../repositories/MediaRepository.js';
 import type { Citation, EventProposalPayload, FactProposalPayload, IntakeProposal, PersonProposalPayload, ProposalPayload, RelationshipProposalPayload } from '../../types/intake.js';
 
@@ -45,6 +49,7 @@ function attachCitationClaim(
   claimType: string,
   statement: string,
   citations: Citation[],
+  corrected: boolean,
   governsObjectId?: string,
 ): string {
   const claim = claimRepo.create({ statement, claim_type: claimType, subject_object_id: subjectObjectId });
@@ -58,9 +63,12 @@ function attachCitationClaim(
       evidence_role: 'supports',
       excerpt: citable.map((citation) => citation.quote).join('\n'),
       locator: citable.find((citation) => citation.locator)?.locator ?? null,
-      notes: hasUnconfirmed
-        ? 'Transcribed from an image; accepted by reviewer, not mechanically verified against source text.'
-        : undefined,
+      // Re-verification only shows the quote is in the source, not that it
+      // supports a value the reviewer changed.
+      notes: [
+        hasUnconfirmed ? 'Transcribed from an image; accepted by reviewer, not mechanically verified against source text.' : null,
+        corrected ? 'Value corrected by reviewer; the quoted source may state otherwise.' : null,
+      ].filter(Boolean).join(' ') || undefined,
     });
   }
   return claim.id;
@@ -93,31 +101,6 @@ function commitParentChild(familyRepo: FamilyRepository, parentId: string, child
   const familyId = candidates[0]?.id ?? familyRepo.create({ spouse1_id: parentId }).id;
   familyRepo.addMember(familyId, childId, 'child');
   return familyId;
-}
-
-/** Writes an incoming date onto a person's event if they have none yet;
- *  leaves it alone and reports a conflict if it disagrees with what's
- *  already recorded -- #73's "no conflict smoothing" rule applies to a
- *  reviewed match exactly as it does to a fresh person. */
-function reconcileDate(
-  eventRepo: EventRepository,
-  personId: string,
-  eventType: 'birth' | 'death',
-  incomingDate: string | null | undefined,
-): { conflict: false } | { conflict: true; existing: string; incoming: string } {
-  if (!incomingDate) return { conflict: false };
-
-  const existingEvent = eventRepo.findByPerson(personId).find((event) => event.event_type === eventType);
-  if (!existingEvent) {
-    eventRepo.create({ person_id: personId, event_type: eventType, event_date: incomingDate });
-    return { conflict: false };
-  }
-  if (!existingEvent.event_date) {
-    eventRepo.update(existingEvent.id, { event_date: incomingDate });
-    return { conflict: false };
-  }
-  if (existingEvent.event_date === incomingDate) return { conflict: false };
-  return { conflict: true, existing: existingEvent.event_date, incoming: incomingDate };
 }
 
 export interface CommitResult {
@@ -169,6 +152,7 @@ export function commitIntakeItem(intakeItemId: string, userId: string): CommitRe
   const familyRepo = new FamilyRepository();
   const claimRepo = new ClaimRepository();
   const artifactRepo = new ArtifactRepository();
+  const archiveObjects = new ArchiveObjectRepository();
 
   let committed = 0;
   let conflicts = 0;
@@ -257,13 +241,48 @@ export function commitIntakeItem(intakeItemId: string, userId: string): CommitRe
       }
     }
 
-    const refToPersonId = new Map<string, string>();
+    const effective = <T extends ProposalPayload>(proposal: IntakeProposal): T =>
+      (proposal.edited_payload ?? proposal.payload) as T;
+    const corrected = (proposal: IntakeProposal): boolean => isCorrection(proposal.payload, proposal.edited_payload);
 
+    // Verify person and event cards up front: births and deaths are settled
+    // across both before anything about them is written.
+    const people: { proposal: IntakeProposal; payload: PersonProposalPayload }[] = [];
+    const events: { proposal: IntakeProposal; payload: EventProposalPayload }[] = [];
     for (const proposal of proposals) {
-      if (proposal.proposal_type !== 'person' || proposal.decision === 'reject') continue;
-      const payload = verifiedPayload(proposal, (proposal.edited_payload ?? proposal.payload) as PersonProposalPayload);
-      if (!payload) continue;
+      if (proposal.decision === 'reject') continue;
+      if (proposal.proposal_type === 'person') {
+        const payload = verifiedPayload(proposal, effective<PersonProposalPayload>(proposal));
+        if (payload) people.push({ proposal, payload });
+      } else if (proposal.proposal_type === 'event') {
+        const payload = verifiedPayload(proposal, effective<EventProposalPayload>(proposal));
+        if (payload) events.push({ proposal, payload });
+      }
+    }
 
+    /** A person card's date, unless the reviewer rejected the matching card. */
+    const personDate = (payload: PersonProposalPayload, type: VitalType): string | null => {
+      const date = (type === 'birth' ? payload.birthDate : payload.deathDate) || null;
+      if (!date) return null;
+      const rejected = proposals.some((proposal) => {
+        if (proposal.decision !== 'reject' || proposal.payload.type !== 'event') return false;
+        const event = proposal.payload;
+        return event.personRef === payload.ref && vitalType(event.eventType) === type
+          && !!event.date && datesAgree(event.date, date);
+      });
+      return rejected ? null : date;
+    };
+
+    const refToPersonId = new Map<string, string>();
+    const vitals = new Map<string, { personId: string; type: VitalType; statements: VitalStatement[] }>();
+    const addVital = (personId: string, type: VitalType, statement: VitalStatement) => {
+      const key = `${personId}:${type}`;
+      const entry = vitals.get(key) ?? { personId, type, statements: [] };
+      entry.statements.push(statement);
+      vitals.set(key, entry);
+    };
+
+    for (const { proposal, payload } of people) {
       let personId: string;
       if (payload.existingPersonId) {
         // TOCTOU guard: the matched person a reviewer picked may have been
@@ -274,27 +293,76 @@ export function commitIntakeItem(intakeItemId: string, userId: string): CommitRe
           continue;
         }
         personId = payload.existingPersonId;
-
-        const birthResult = reconcileDate(eventRepo, personId, 'birth', payload.birthDate);
-        if (birthResult.conflict) conflict(proposal, 'birthDate', birthResult.incoming, birthResult.existing);
-        const deathResult = reconcileDate(eventRepo, personId, 'death', payload.deathDate);
-        if (deathResult.conflict) conflict(proposal, 'deathDate', deathResult.incoming, deathResult.existing);
       } else {
+        const died = personDate(payload, 'death') !== null || events.some(
+          (event) => event.payload.personRef === payload.ref && vitalType(event.payload.eventType) === 'death',
+        );
         const person = personRepo.create({
           created_by: userId,
           display_name: personLabel(payload),
-          is_living: payload.deathDate ? 0 : 1,
+          is_living: died ? 0 : 1,
         });
         personRepo.addName(person.id, { given_name: payload.givenName, surname: payload.surname ?? undefined, is_primary: 1 });
-        if (payload.birthDate) eventRepo.create({ person_id: person.id, event_type: 'birth', event_date: payload.birthDate });
-        if (payload.deathDate) eventRepo.create({ person_id: person.id, event_type: 'death', event_date: payload.deathDate });
         personId = person.id;
+      }
+
+      const original = proposal.payload as PersonProposalPayload;
+      for (const type of ['birth', 'death'] as const) {
+        const date = personDate(payload, type);
+        if (!date) continue;
+        const field = type === 'birth' ? 'birthDate' : 'deathDate';
+        addVital(personId, type, {
+          proposalId: proposal.id, source: 'person', date, place: null,
+          edited: (original[field] || null) !== date,
+        });
       }
 
       refToPersonId.set(payload.ref, personId);
       intakeRepo.setCommittedObjectId(proposal.id, personId);
-      attachCitationClaim(claimRepo, sourceArtifactId!, personId, 'identity', `${personLabel(payload)} is named in this source.`, payload.citations);
+      attachCitationClaim(claimRepo, sourceArtifactId!, personId, 'identity', `${personLabel(payload)} is named in this source.`, payload.citations, corrected(proposal));
       committed += 1;
+    }
+
+    for (const { proposal, payload } of events) {
+      const type = vitalType(payload.eventType);
+      const personId = refToPersonId.get(payload.personRef);
+      if (!type || !personId) continue;
+      addVital(personId, type, {
+        proposalId: proposal.id, source: 'event', date: payload.date || null, place: payload.place || null,
+        edited: (payload.date || null) !== ((proposal.payload as EventProposalPayload).date || null),
+      });
+    }
+
+    // One birth and one death per person. A value already in the tree is
+    // never overwritten: a blank is filled, a difference is a conflict.
+    const vitalEvents = new Map<string, { eventId: string; date: string | null }>();
+    const proposalById = new Map(proposals.map((proposal) => [proposal.id, proposal]));
+    for (const [key, { personId, type, statements }] of vitals) {
+      const resolved = resolveVital(statements);
+      const lead = proposalById.get((statements.find((s) => s.date === resolved.date) ?? statements[0]).proposalId)!;
+      const dateField = `${type}Date`;
+      for (const statement of resolved.disagreeing) {
+        conflict(proposalById.get(statement.proposalId)!, dateField, statement.date, resolved.date);
+      }
+
+      const existing = eventRepo.findByPerson(personId).find((event) => vitalType(event.event_type) === type);
+      if (!existing) {
+        const event = eventRepo.create({ person_id: personId, event_type: type, event_date: resolved.date, event_place: resolved.place });
+        vitalEvents.set(key, { eventId: event.id, date: resolved.date });
+        continue;
+      }
+
+      if (resolved.date && !existing.event_date) {
+        eventRepo.update(existing.id, { event_date: resolved.date });
+      } else if (resolved.date && existing.event_date && !isCoveredBy(resolved.date, existing.event_date)) {
+        conflict(lead, dateField, resolved.date, existing.event_date);
+      }
+      if (resolved.place && !existing.event_place) {
+        eventRepo.update(existing.id, { event_place: resolved.place });
+      } else if (resolved.place && existing.event_place && resolved.place !== existing.event_place) {
+        conflict(lead, `${type}Place`, resolved.place, existing.event_place);
+      }
+      vitalEvents.set(key, { eventId: existing.id, date: existing.event_date || resolved.date });
     }
 
     const relationshipRelType = (proposal: IntakeProposal): string =>
@@ -329,34 +397,43 @@ export function commitIntakeItem(intakeItemId: string, userId: string): CommitRe
       }
 
       intakeRepo.setCommittedObjectId(proposal.id, familyId);
-      attachCitationClaim(claimRepo, sourceArtifactId!, personA, 'relationship', `${payload.relType.replace('_', ' ')} relationship recorded in this source.`, payload.citations);
+      attachCitationClaim(claimRepo, sourceArtifactId!, personA, 'relationship', `${payload.relType.replace('_', ' ')} relationship recorded in this source.`, payload.citations, corrected(proposal));
       committed += 1;
     };
 
     for (const proposal of spouseProposals) commitRelationship(proposal);
     for (const proposal of otherRelationshipProposals) commitRelationship(proposal);
 
-    for (const proposal of proposals) {
-      if (proposal.proposal_type === 'event' && proposal.decision !== 'reject') {
-        const payload = verifiedPayload(proposal, (proposal.edited_payload ?? proposal.payload) as EventProposalPayload);
-        if (!payload) continue;
-
-        const personId = refToPersonId.get(payload.personRef);
-        if (!personId) {
-          conflict(proposal, 'personRef', payload.personRef);
-          continue;
-        }
-        const event = eventRepo.create({
-          person_id: personId,
-          event_type: payload.eventType,
-          event_date: payload.date ?? null,
-          event_place: payload.place ?? null,
-        });
-        intakeRepo.setCommittedObjectId(proposal.id, event.id);
-        attachCitationClaim(claimRepo, sourceArtifactId!, personId, 'event', `${payload.eventType} recorded in this source.`, payload.citations, event.id);
-        committed += 1;
+    for (const { proposal, payload } of events) {
+      const personId = refToPersonId.get(payload.personRef);
+      if (!personId) {
+        conflict(proposal, 'personRef', payload.personRef);
+        continue;
       }
 
+      const type = vitalType(payload.eventType);
+      const vital = type ? vitalEvents.get(`${personId}:${type}`) : undefined;
+      // A card whose date lost out stays as evidence about the person, but
+      // does not support the event saved with a different one.
+      const disagrees = !!(vital?.date && payload.date && !datesAgree(payload.date, vital.date));
+      const eventId = type ? vital!.eventId : eventRepo.create({
+        person_id: personId,
+        event_type: payload.eventType,
+        event_date: payload.date ?? null,
+        event_place: payload.place ?? null,
+      }).id;
+      const claimId = attachCitationClaim(
+        claimRepo, sourceArtifactId!, personId, 'event',
+        disagrees ? `This source gives a different ${type} date: ${payload.date}.` : `${payload.eventType} recorded in this source.`,
+        payload.citations, corrected(proposal),
+        // An older event may predate the archive graph, with nothing to govern.
+        disagrees || !archiveObjects.findById(eventId) ? undefined : eventId,
+      );
+      intakeRepo.setCommittedObjectId(proposal.id, disagrees ? claimId : eventId);
+      committed += 1;
+    }
+
+    for (const proposal of proposals) {
       if (proposal.proposal_type === 'fact' && proposal.decision !== 'reject') {
         const payload = verifiedPayload(proposal, (proposal.edited_payload ?? proposal.payload) as FactProposalPayload);
         if (!payload) continue;
@@ -366,7 +443,7 @@ export function commitIntakeItem(intakeItemId: string, userId: string): CommitRe
           conflict(proposal, 'subjectRef', payload.subjectRef);
           continue;
         }
-        const claimId = attachCitationClaim(claimRepo, sourceArtifactId!, subjectId, 'fact', payload.statement, payload.citations);
+        const claimId = attachCitationClaim(claimRepo, sourceArtifactId!, subjectId, 'fact', payload.statement, payload.citations, corrected(proposal));
         intakeRepo.setCommittedObjectId(proposal.id, claimId);
         committed += 1;
       }
@@ -383,7 +460,11 @@ export function commitIntakeItem(intakeItemId: string, userId: string): CommitRe
   // nothing pointing at it. Deleted outside the transaction: filesystem
   // state was never part of what that transaction could roll back anyway.
   if (!hasNonRejectedProposal && item.source_file_path) {
-    fs.unlink(item.source_file_path, () => undefined);
+    try {
+      fs.unlinkSync(item.source_file_path);
+    } catch {
+      // Already gone: nothing left to clean up.
+    }
     intakeRepo.clearSourceFile(intakeItemId);
   }
 

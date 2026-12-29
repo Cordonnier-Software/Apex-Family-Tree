@@ -24,6 +24,7 @@ vi.mock('../services/init.js', () => ({
 }));
 
 const { intakeRouter } = await import('./intake.js');
+const { IntakeRepository } = await import('../repositories/IntakeRepository.js');
 
 type Role = 'admin' | 'editor' | 'viewer';
 
@@ -350,3 +351,78 @@ describe('intake routes', () => {
     });
   });
 });
+
+describe('intake review decisions (#112)', () => {
+  function seedBatch(status: 'awaiting_review' | 'committed' = 'awaiting_review') {
+    const repo = new IntakeRepository();
+    const item = repo.createItem({ created_by: 'user-1', source_text: 'John Smith', source_hash: 'h' });
+    repo.setStatus(item.id, status);
+    const citations = [{ quote: 'John Smith', locator: null, region: null, citationStatus: 'verified' as const }];
+    const match = { personId: 'p_existing', score: 90, reasons: [], displayName: 'John Smith', birthYear: null };
+    const proposals = repo.createProposals(item.id, [
+      { proposal_type: 'person', confidence: null, payload: { type: 'person', ref: 'p1', givenName: 'John', surname: 'Smith', birthDate: 'circa 1920', citations, matches: [match] } },
+      { proposal_type: 'person', confidence: null, payload: { type: 'person', ref: 'p2', givenName: 'Mary', surname: 'Smith', citations, matches: [] } },
+      { proposal_type: 'event', confidence: null, payload: { type: 'event', personRef: 'p1', eventType: 'birth', date: '1920', place: null, citations } },
+      { proposal_type: 'fact', confidence: null, payload: { type: 'fact', statement: 'A sailor.', subjectRef: 'p1', citations } },
+    ]);
+    return { repo, item, proposals };
+  }
+
+  const decide = (itemId: string, proposalId: string, body: Record<string, unknown>) =>
+    request(buildApp()).post(`/api/v1/intake/${itemId}/proposals/${proposalId}`).send(body);
+
+  it('bulk accepts undecided proposals, leaving matched people and earlier decisions alone', async () => {
+    const { repo, item, proposals } = seedBatch();
+    repo.recordDecision(proposals[3].id, 'reject', null);
+
+    const res = await request(buildApp()).post(`/api/v1/intake/${item.id}/decisions`).send({ mode: 'accept_unmatched' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ accepted: 2 });
+    expect(repo.findProposalsByItem(item.id).map((p) => p.decision).sort()).toEqual([null, 'accept', 'accept', 'reject'].sort());
+    expect(repo.findProposalById(proposals[0].id)!.decision).toBeNull();
+    expect(repo.findProposalById(proposals[3].id)!.decision).toBe('reject');
+  });
+
+  it('400s an unknown bulk mode and 404s an unknown item', async () => {
+    const { item } = seedBatch();
+    expect((await request(buildApp()).post(`/api/v1/intake/${item.id}/decisions`).send({ mode: 'all' })).status).toBe(400);
+    expect((await request(buildApp()).post('/api/v1/intake/nope/decisions').send({ mode: 'accept_unmatched' })).status).toBe(404);
+  });
+
+  it('409s decisions once the item is no longer awaiting review', async () => {
+    const { item, proposals } = seedBatch('committed');
+    expect((await decide(item.id, proposals[1].id, { decision: 'reject' })).status).toBe(409);
+    expect((await request(buildApp()).post(`/api/v1/intake/${item.id}/decisions`).send({ mode: 'accept_unmatched' })).status).toBe(409);
+  });
+
+  it.each([
+    [2, { date: 'circa 1921' }],
+    [2, { date: '1921-13-01' }],
+    [2, { eventType: ' ' }],
+    [1, { givenName: '' }],
+    [3, { statement: '' }],
+    [1, { surname: 7 }],
+  ])('400s an invalid edit to proposal %i: %j', async (index, change) => {
+    const { item, proposals } = seedBatch();
+    const res = await decide(item.id, proposals[index].id, { decision: 'edit', editedPayload: { ...proposals[index].payload, ...change } });
+    expect(res.status).toBe(400);
+  });
+
+  it.each(['1921', '1921-04-30', 'ABT 1921', 'BET 1920 AND 1925', null])('accepts an edited date of %s', async (date) => {
+    const { item, proposals } = seedBatch();
+    const res = await decide(item.id, proposals[2].id, { decision: 'edit', editedPayload: { ...proposals[2].payload, date } });
+    expect(res.status).toBe(200);
+  });
+
+  it('keeps refs, citations and matches as extracted, and tolerates an untouched odd date', async () => {
+    const { item, proposals } = seedBatch();
+    const res = await decide(item.id, proposals[0].id, {
+      decision: 'edit',
+      editedPayload: { ...proposals[0].payload, ref: 'p9', citations: [], matches: [], existingPersonId: 'p_existing' },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.proposal.edited_payload).toEqual({ ...proposals[0].payload, existingPersonId: 'p_existing' });
+  });
+});
+
