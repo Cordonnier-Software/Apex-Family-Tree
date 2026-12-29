@@ -503,3 +503,62 @@ describe('intake source file (#112)', () => {
     expect((await get(seedItem({ name: 'scan.jpg', type: 'image/jpeg' }).item.id, 'viewer')).status).toBe(403);
   });
 });
+
+describe('intake review chat (#113)', () => {
+  function seedChat() {
+    db.exec(`CREATE TABLE intake_messages (
+      id TEXT PRIMARY KEY, intake_item_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL,
+      ai_job_id TEXT, created_by TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))`);
+    const repo = new IntakeRepository();
+    const item = repo.createItem({ created_by: 'user-1', source_text: 'q', source_hash: 'chat' });
+    repo.setStatus(item.id, 'awaiting_review');
+    repo.createProposals(item.id, [{ proposal_type: 'fact', confidence: null, payload: { type: 'fact', statement: 'A sailor.', subjectRef: 'p1', citations: [] } }]);
+    return { repo, item, url: `/api/v1/intake/${item.id}/messages` };
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it('applies what the model returns and keeps both sides of the conversation', async () => {
+    const { repo, item, url } = seedChat();
+    extractMock.mockResolvedValueOnce({
+      data: { reply: 'Done.', operations: [{ op: 'reject', proposalId: 'P1', field: null, value: null }] },
+      inputTokens: 1, outputTokens: 1,
+    });
+
+    expect((await request(buildApp()).post(url).send({ message: 'drop the sailor' })).status).toBe(202);
+    await settle();
+
+    expect(repo.findProposalsByItem(item.id)[0].decision).toBe('reject');
+    const { body } = await request(buildApp()).get(url);
+    expect(body.pending).toBe(false);
+    expect(body.messages.map((m: { role: string; content: string }) => [m.role, m.content])).toEqual([
+      ['user', 'drop the sailor'],
+      ['assistant', 'Done.\nRejected A sailor.'],
+    ]);
+  });
+
+  it('records why a reply failed, leaving the cards alone', async () => {
+    const { repo, item, url } = seedChat();
+    extractMock.mockRejectedValueOnce(new Error('No LLM API key is configured.'));
+
+    await request(buildApp()).post(url).send({ message: 'accept all' });
+    await settle();
+
+    const { body } = await request(buildApp()).get(url);
+    expect(body.messages[1].content).toContain('No LLM API key is configured.');
+    expect(repo.findProposalsByItem(item.id)[0].decision).toBeNull();
+  });
+
+  it('refuses an empty or oversized message, a second one in flight, and a committed batch', async () => {
+    const { repo, item, url } = seedChat();
+    expect((await request(buildApp()).post(url).send({ message: ' ' })).status).toBe(400);
+    expect((await request(buildApp()).post(url).send({ message: 'x'.repeat(2001) })).status).toBe(400);
+
+    extractMock.mockReturnValueOnce(new Promise(() => undefined));
+    await request(buildApp()).post(url).send({ message: 'one' });
+    expect((await request(buildApp()).post(url).send({ message: 'two' })).status).toBe(409);
+
+    repo.setStatus(item.id, 'committed');
+    expect((await request(buildApp()).post(url).send({ message: 'three' })).status).toBe(409);
+    expect((await request(buildApp('viewer')).get(url)).status).toBe(403);
+  });
+});

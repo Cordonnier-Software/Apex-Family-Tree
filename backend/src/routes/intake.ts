@@ -13,6 +13,7 @@ import { extractProposals } from '../services/intake/extraction.js';
 import { commitIntakeItem, IntakeCommitError } from '../services/intake/commitService.js';
 import { scanForSuggestions } from '../services/intake/suggest.js';
 import { applyEdit } from '../services/intake/decisions.js';
+import { runReview } from '../services/intake/review.js';
 import { dispositionFor, findSourceFile, withSourcePreview } from '../services/intake/sourceFile.js';
 import type { ProposalDecision, ProposalPayload } from '../types/intake.js';
 
@@ -241,6 +242,64 @@ intakeRouter.post('/:id/decisions', requireRole('admin', 'editor'), requireFlag(
     return;
   }
   res.json({ accepted: repo.acceptUnmatched(itemId) });
+});
+
+const MAX_MESSAGE_LENGTH = 2000;
+
+function replyPending(intakeItemId: string): boolean {
+  const last = new IntakeRepository().findMessagesByItem(intakeItemId).at(-1);
+  if (last?.role !== 'user' || !last.ai_job_id) return false;
+  const status = new AiJobRepository().findById(last.ai_job_id)?.status;
+  return status === 'pending' || status === 'running';
+}
+
+// GET /intake/:id/messages — the conversation about this batch (#113).
+intakeRouter.get('/:id/messages', requireRole('admin', 'editor'), requireFlag('ai_intake'), (req, res) => {
+  const repo = new IntakeRepository();
+  const itemId = paramStr(req.params.id);
+  if (!repo.findItemById(itemId)) {
+    res.status(404).json({ error: 'Intake item not found' });
+    return;
+  }
+  const messages = repo.findMessagesByItem(itemId).map(({ id, role, content, created_at }) => ({ id, role, content, created_at }));
+  res.json({ messages, pending: replyPending(itemId) });
+});
+
+// POST /intake/:id/messages — body { message }. The reply arrives later: poll
+// the GET above, then reload the proposals. Nothing here commits anything.
+intakeRouter.post('/:id/messages', requireRole('admin', 'editor'), requireFlag('ai_intake'), (req, res) => {
+  const repo = new IntakeRepository();
+  const itemId = paramStr(req.params.id);
+  const item = repo.findItemById(itemId);
+  if (!item) {
+    res.status(404).json({ error: 'Intake item not found' });
+    return;
+  }
+  const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+  if (!message || message.length > MAX_MESSAGE_LENGTH) {
+    res.status(400).json({ error: `message is required, up to ${MAX_MESSAGE_LENGTH} characters` });
+    return;
+  }
+  if (item.status !== 'awaiting_review') {
+    res.status(409).json({ error: 'This intake item is no longer awaiting review' });
+    return;
+  }
+  if (replyPending(itemId)) {
+    res.status(409).json({ error: 'Still working on your last message' });
+    return;
+  }
+
+  const settings = new SettingsRepository();
+  const providerId = settings.getSettingValue('llm_provider') || 'anthropic';
+  const model = settings.getSettingValue('llm_model') || 'unknown';
+  const history = [
+    ...repo.findMessagesByItem(itemId),
+    { intake_item_id: itemId, role: 'user' as const, content: message, ai_job_id: null, created_by: req.user!.userId, id: '', created_at: '' },
+  ];
+  // runAiJob defers the work, so the job and the message both exist by then.
+  const job = runAiJob('review', req.user!.userId, providerId, model, itemId, () => runReview(itemId, history, () => job.id));
+  repo.createMessage({ intake_item_id: itemId, role: 'user', content: message, ai_job_id: job.id, created_by: req.user!.userId });
+  res.status(202).json({ jobId: job.id });
 });
 
 // POST /intake/:id/commit

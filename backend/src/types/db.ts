@@ -331,7 +331,7 @@ export interface FeatureFlag {
 
 export interface AiJob {
   id: string;
-  kind: 'transcribe' | 'extract';
+  kind: 'transcribe' | 'extract' | 'review';
   status: 'pending' | 'running' | 'completed' | 'failed';
   requested_by: string | null;
   provider: string;
