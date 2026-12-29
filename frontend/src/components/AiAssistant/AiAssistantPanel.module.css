@@ -315,6 +315,41 @@ a.sourcePreview.fileChip {
   font-weight: 600;
 }
 
+.chat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.chatMine, .chatReply {
+  margin: 0;
+  max-width: 90%;
+  padding: 0.375rem 0.625rem;
+  border-radius: var(--radius-md);
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
+}
+.chatMine {
+  align-self: flex-end;
+  background-color: var(--color-primary-50, var(--color-gray-100));
+}
+.chatReply {
+  align-self: flex-start;
+  border: 1px solid var(--color-gray-200);
+}
+
+.chatForm {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.375rem;
+}
+.chatForm textarea {
+  flex: 1;
+  font-family: inherit;
+  font-size: 0.8125rem;
+  resize: vertical;
+}
+
 .conflictBanner {
   background-color: var(--color-warning-50, #fff9e6);
   border: 1px solid var(--color-warning-200, #ffe8a1);

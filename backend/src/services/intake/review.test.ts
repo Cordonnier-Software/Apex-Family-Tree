@@ -9,7 +9,8 @@ let db: Database.Database;
 vi.mock('../../db/connection.js', () => ({ getDatabase: () => db }));
 
 const { IntakeRepository } = await import('../../repositories/IntakeRepository.js');
-const { applyOperations, buildReviewContext } = await import('./review.js');
+const { applyOperations, buildReviewContext, failureText, tidyReply } = await import('./review.js');
+const { LLMProviderError } = await import('../../providers/llm/LLMProvider.js');
 
 const migrationsDir = path.join(__dirname, '../../migrations');
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never;
@@ -106,5 +107,19 @@ describe('applyOperations (#113)', () => {
     repo.setStatus(itemId, 'committed');
     expect(() => applyOperations(itemId, [op('accept', john())])).toThrow(/no longer awaiting review/);
     expect(cards().every((c) => c.decision === null)).toBe(true);
+  });
+});
+
+describe('what the reviewer reads (#113)', () => {
+  it('swaps the model’s card ids for names', () => {
+    const text = tidyReply(`Is ${mary()} the existing person (born 1900, M1)? I left the birth (${birth()}) alone.`, cards());
+    expect(text).toBe('Is Mary Smith the existing person (born 1900)? I left the birth alone.');
+  });
+
+  it('puts provider failures in plain words', () => {
+    expect(failureText(new LLMProviderError('auth', '401 {"type":"error"}'))).toBe('the AI provider rejected the API key. Check it under Settings → AI.');
+    expect(failureText(new LLMProviderError('auth', 'No LLM API key is configured. Set one in Admin Settings.'))).toMatch(/^No LLM API key/);
+    expect(failureText(new LLMProviderError('rate_limit', '429 {}'))).not.toContain('429');
+    expect(failureText(new Error('This intake item is no longer awaiting review'))).toMatch(/no longer/);
   });
 });
