@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import type { IntakeProposal } from './intakeReview';
-import { proposalSummary } from './intakeReview';
+import type { IntakeProposal, PersonMatch } from './intakeReview';
 import styles from './AiAssistantPanel.module.css';
 
 interface ProposalCardProps {
   proposal: IntakeProposal;
+  summary: string;
   disabled: boolean;
   onDecide: (decision: 'accept' | 'edit' | 'reject', editedPayload?: Record<string, unknown>) => void;
 }
@@ -15,10 +15,10 @@ interface ProposalCardProps {
  *  for 'fact' proposals (the common case) -- other proposal types can only
  *  be accepted or rejected here, since editing their structured fields
  *  (refs, dates) needs more care than a textarea affords. */
-const ProposalCard: React.FC<ProposalCardProps> = ({ proposal, disabled, onDecide }) => {
+const ProposalCard: React.FC<ProposalCardProps> = ({ proposal, summary, disabled, onDecide }) => {
   const payload = proposal.edited_payload ?? proposal.payload;
   const citations = (payload.citations ?? []) as { quote: string; citationStatus: string }[];
-  const matches = (payload.matches ?? []) as { personId: string; score: number; reasons: string[]; displayName: string; birthYear: number | null }[];
+  const matches = (payload.matches ?? []) as PersonMatch[];
   const decided = proposal.decision;
   const isPerson = proposal.proposal_type === 'person';
   const [editText, setEditText] = useState(proposal.proposal_type === 'fact' ? String(payload.statement ?? '') : '');
@@ -32,7 +32,7 @@ const ProposalCard: React.FC<ProposalCardProps> = ({ proposal, disabled, onDecid
         <span className={styles.proposalType}>{proposal.proposal_type}</span>
         {decided && <span className={badgeClass}>{decided}</span>}
       </div>
-      <p className={styles.proposalSummary}>{proposalSummary(proposal)}</p>
+      <p className={styles.proposalSummary}>{summary}</p>
 
       {isPerson && matches.length > 0 && !decided && (
         <div className={styles.matchList}>
@@ -52,7 +52,9 @@ const ProposalCard: React.FC<ProposalCardProps> = ({ proposal, disabled, onDecid
         </div>
       )}
       {isPerson && (payload.existingPersonId as string | null | undefined) && (
-        <p className={styles.muted}>Will attach to existing person {String(payload.existingPersonId)}.</p>
+        <p className={styles.muted}>
+          Will attach to {matches.find((match) => match.personId === payload.existingPersonId)?.displayName ?? 'the selected person'}, already in the tree.
+        </p>
       )}
 
       <ul className={styles.citationList}>

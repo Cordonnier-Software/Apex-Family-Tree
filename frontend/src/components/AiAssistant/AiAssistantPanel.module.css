@@ -240,6 +240,28 @@
   color: var(--color-danger-600, #c0392b);
 }
 
+.turnSummary {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.bulkButton {
+  composes: smallButton;
+  align-self: flex-start;
+}
+
+.personGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.personHeading {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
 .conflictBanner {
   background-color: var(--color-warning-50, #fff9e6);
   border: 1px solid var(--color-warning-200, #ffe8a1);
