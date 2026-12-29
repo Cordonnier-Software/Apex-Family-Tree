@@ -152,6 +152,17 @@ export class IntakeRepository extends BaseRepository {
     ).run(decision, editedPayload ? JSON.stringify(editedPayload) : null, this.now(), proposalId);
   }
 
+  /** Accepts every undecided proposal other than a person with possible
+   *  matches, all or nothing. Returns how many it accepted. */
+  acceptUnmatched(intakeItemId: string): number {
+    return this.db.transaction(() => {
+      const eligible = this.findProposalsByItem(intakeItemId).filter((proposal) =>
+        !proposal.decision && !(proposal.payload.type === 'person' && proposal.payload.matches.length > 0));
+      for (const proposal of eligible) this.recordDecision(proposal.id, 'accept', null);
+      return eligible.length;
+    })();
+  }
+
   setCommittedObjectId(proposalId: string, objectId: string): void {
     this.db.prepare('UPDATE intake_proposals SET committed_object_id = ? WHERE id = ?').run(objectId, proposalId);
   }

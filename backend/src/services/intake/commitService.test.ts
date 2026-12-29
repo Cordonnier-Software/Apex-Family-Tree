@@ -3,6 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ProposalPayload, ProposalType } from '../../types/intake.js';
 
 let db: Database.Database;
 
@@ -609,5 +610,148 @@ describe('commitIntakeItem', () => {
 
     expect(result).toEqual({ committed: 0, conflicts: 0, sourceArtifactId: 'existing_artifact' });
     expect(db.prepare('SELECT COUNT(*) AS n FROM artifacts').get()).toEqual({ n: 1 }); // the pre-existing artifact survives untouched
+  });
+});
+
+type Decision = 'accept' | 'reject' | { edit: Record<string, unknown> };
+
+/** Stages one John Smith batch and decides every card. */
+function stage(cards: { payload: Record<string, unknown>; decision: Decision }[]) {
+  const { repo, item } = seedIntakeItem();
+  const proposals = repo.createProposals(item.id, cards.map(({ payload }) => ({
+    proposal_type: payload.type as ProposalType,
+    confidence: null,
+    payload: { citations: verifiedCitation('John Smith'), ...payload } as unknown as ProposalPayload,
+  })));
+  cards.forEach(({ decision }, i) => {
+    if (typeof decision === 'string') repo.recordDecision(proposals[i].id, decision, null);
+    else repo.recordDecision(proposals[i].id, 'edit', { ...proposals[i].payload, ...decision.edit } as ProposalPayload);
+  });
+  return { repo, item, proposals };
+}
+
+const john = (extra: Record<string, unknown> = {}) => ({ type: 'person', ref: 'p1', givenName: 'John', surname: 'Smith', matches: [], ...extra });
+const birth = (extra: Record<string, unknown> = {}) => ({ type: 'event', personRef: 'p1', eventType: 'birth', date: '1920', place: null, ...extra });
+
+function births() {
+  return db.prepare("SELECT event_type, event_date, event_place FROM events WHERE lower(event_type) = 'birth'").all();
+}
+
+function seedExistingJohn(date: string) {
+  db.prepare(`INSERT INTO archive_objects (id, object_type, title) VALUES ('p_existing', 'person', 'John Smith')`).run();
+  db.prepare(`INSERT INTO persons (id) VALUES ('p_existing')`).run();
+  db.prepare(`INSERT INTO events (id, person_id, event_type, event_date) VALUES ('ev1', 'p_existing', 'birth', ?)`).run(date);
+}
+
+describe('commitIntakeItem births and deaths (#112)', () => {
+  it('writes one birth when both the person card and an event card state it', () => {
+    const { item } = stage([
+      { payload: john({ birthDate: '1920' }), decision: 'accept' },
+      { payload: birth({ eventType: 'Birth', date: '1920-03-02', place: 'Boston' }), decision: 'accept' },
+    ]);
+
+    expect(commitIntakeItem(item.id, 'user-1')).toMatchObject({ committed: 2, conflicts: 0 });
+    expect(births()).toEqual([{ event_type: 'birth', event_date: '1920-03-02', event_place: 'Boston' }]);
+  });
+
+  it('adds no second birth to a matched person', () => {
+    seedExistingJohn('1920');
+    const { item } = stage([
+      { payload: john({ birthDate: '1920' }), decision: { edit: { existingPersonId: 'p_existing' } } },
+      { payload: birth({ place: 'Boston' }), decision: 'accept' },
+    ]);
+
+    expect(commitIntakeItem(item.id, 'user-1')).toMatchObject({ conflicts: 0 });
+    expect(births()).toEqual([{ event_type: 'birth', event_date: '1920', event_place: 'Boston' }]);
+  });
+
+  it('cites an existing tree event when it has an archive record', () => {
+    seedExistingJohn('1920');
+    db.prepare(`INSERT INTO archive_objects (id, object_type, title) VALUES ('ev1', 'event', 'Birth')`).run();
+    const { item } = stage([
+      { payload: john(), decision: { edit: { existingPersonId: 'p_existing' } } },
+      { payload: birth(), decision: 'accept' },
+    ]);
+
+    commitIntakeItem(item.id, 'user-1');
+
+    expect(db.prepare("SELECT subject_object_id FROM claim_subjects WHERE role = 'governs'").get()).toEqual({ subject_object_id: 'ev1' });
+  });
+
+  it('keeps the tree value and records a conflict when an event card disagrees with a matched person', () => {
+    seedExistingJohn('1919');
+    const { repo, item } = stage([
+      { payload: john(), decision: { edit: { existingPersonId: 'p_existing' } } },
+      { payload: birth(), decision: 'accept' },
+    ]);
+
+    commitIntakeItem(item.id, 'user-1');
+
+    expect(births()).toEqual([{ event_type: 'birth', event_date: '1919', event_place: null }]);
+    expect(repo.findConflictsByItem(item.id)).toMatchObject([{ field_name: 'birthDate', existing_value: '1919', incoming_value: '1920' }]);
+  });
+
+  it('prefers the event card when the two cards disagree and neither was edited', () => {
+    const { repo, item } = stage([
+      { payload: john({ birthDate: '1920' }), decision: 'accept' },
+      { payload: birth({ date: '1921' }), decision: 'accept' },
+    ]);
+
+    commitIntakeItem(item.id, 'user-1');
+
+    expect(births()).toMatchObject([{ event_date: '1921' }]);
+    expect(repo.findConflictsByItem(item.id)).toMatchObject([{ field_name: 'birthDate', existing_value: '1921', incoming_value: '1920' }]);
+  });
+
+  it('prefers an edited person card over an unedited event card', () => {
+    const { item } = stage([
+      { payload: john({ birthDate: '1920' }), decision: { edit: { birthDate: '1922' } } },
+      { payload: birth(), decision: 'accept' },
+    ]);
+
+    expect(commitIntakeItem(item.id, 'user-1')).toMatchObject({ conflicts: 1 });
+    expect(births()).toMatchObject([{ event_date: '1922' }]);
+    // The disagreeing card is kept as evidence, but not as support for the saved event.
+    expect(db.prepare("SELECT COUNT(*) AS n FROM claim_subjects WHERE role = 'governs'").get()).toEqual({ n: 0 });
+  });
+
+  it('does not save a person card date whose birth card was rejected', () => {
+    const { item } = stage([
+      { payload: john({ birthDate: '1920' }), decision: 'accept' },
+      { payload: birth(), decision: 'reject' },
+    ]);
+
+    commitIntakeItem(item.id, 'user-1');
+
+    expect(births()).toEqual([]);
+  });
+
+  it('marks a person as deceased from a death card alone', () => {
+    const { item } = stage([
+      { payload: john(), decision: 'accept' },
+      { payload: birth({ eventType: 'death', date: '1998' }), decision: 'accept' },
+    ]);
+
+    commitIntakeItem(item.id, 'user-1');
+
+    expect(db.prepare('SELECT is_living FROM persons').get()).toEqual({ is_living: 0 });
+  });
+
+  it('notes a reviewer correction on the evidence, but not a match choice', () => {
+    seedExistingJohn('1920');
+    const { item } = stage([
+      { payload: john(), decision: { edit: { existingPersonId: 'p_existing' } } },
+      { payload: birth({ eventType: 'baptism' }), decision: { edit: { date: '1921' } } },
+    ]);
+
+    commitIntakeItem(item.id, 'user-1');
+
+    const notes = db.prepare(
+      'SELECT c.claim_type, e.notes FROM claim_evidence e JOIN claims c ON c.id = e.claim_id ORDER BY c.claim_type',
+    ).all();
+    expect(notes).toEqual([
+      { claim_type: 'event', notes: 'Value corrected by reviewer; the quoted source may state otherwise.' },
+      { claim_type: 'identity', notes: null },
+    ]);
   });
 });

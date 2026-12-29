@@ -12,6 +12,7 @@ import { ensureThumbnail } from '../services/thumbnails.js';
 import { extractProposals } from '../services/intake/extraction.js';
 import { commitIntakeItem, IntakeCommitError } from '../services/intake/commitService.js';
 import { scanForSuggestions } from '../services/intake/suggest.js';
+import { applyEdit } from '../services/intake/decisions.js';
 import type { ProposalDecision, ProposalPayload } from '../types/intake.js';
 
 export const intakeRouter = Router();
@@ -170,6 +171,11 @@ intakeRouter.post('/:id/proposals/:proposalId', requireRole('admin', 'editor'), 
     return;
   }
 
+  if (repo.findItemById(itemId)?.status !== 'awaiting_review') {
+    res.status(409).json({ error: 'This intake item is no longer awaiting review' });
+    return;
+  }
+
   const decision = req.body?.decision as ProposalDecision | undefined;
   if (decision !== 'accept' && decision !== 'edit' && decision !== 'reject') {
     res.status(400).json({ error: "decision must be 'accept', 'edit', or 'reject'" });
@@ -184,9 +190,39 @@ intakeRouter.post('/:id/proposals/:proposalId', requireRole('admin', 'editor'), 
     return;
   }
 
-  const editedPayload = decision === 'edit' ? (req.body.editedPayload as ProposalPayload) : null;
+  let editedPayload: ProposalPayload | null = null;
+  if (decision === 'edit') {
+    const result = applyEdit(proposal.payload, req.body.editedPayload as Record<string, unknown>);
+    if ('error' in result) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    editedPayload = result.payload;
+  }
   repo.recordDecision(proposalId, decision, editedPayload);
   res.json({ proposal: repo.findProposalById(proposalId) });
+});
+
+// POST /intake/:id/decisions — body { mode: 'accept_unmatched' }. Accepts every
+// undecided proposal except people who may already be in the tree: accepting
+// one of those creates a second copy, so each keeps its own review.
+intakeRouter.post('/:id/decisions', requireRole('admin', 'editor'), requireFlag('ai_intake'), (req, res) => {
+  const repo = new IntakeRepository();
+  const itemId = paramStr(req.params.id);
+  const item = repo.findItemById(itemId);
+  if (!item) {
+    res.status(404).json({ error: 'Intake item not found' });
+    return;
+  }
+  if (item.status !== 'awaiting_review') {
+    res.status(409).json({ error: 'This intake item is no longer awaiting review' });
+    return;
+  }
+  if (req.body?.mode !== 'accept_unmatched') {
+    res.status(400).json({ error: "mode must be 'accept_unmatched'" });
+    return;
+  }
+  res.json({ accepted: repo.acceptUnmatched(itemId) });
 });
 
 // POST /intake/:id/commit
