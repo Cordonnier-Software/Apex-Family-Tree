@@ -28,18 +28,44 @@ interface TurnProps {
   item: IntakeItem;
   pending: boolean;
   error: string | null;
-  /** An object URL for the file just attached this session, so the reviewer
-   *  can see the image a citation claims to be "from" without yet having a
-   *  server route to stream the staged/committed file back. Only ever set
-   *  for the turn submitted in this panel session -- history loaded from
-   *  GET /intake has no local Blob to build one from. */
-  previewUrl?: string | null;
 }
+
+/** The document a turn was read from. It stays in view while the turn's
+ *  cards scroll past, so their quotes can be checked against it. */
+const SourcePreview: React.FC<{ item: IntakeItem }> = ({ item }) => {
+  const file = item.source_preview;
+  const url = `/api/v1/intake/${item.id}/file`;
+
+  if (file?.mime_type.startsWith('image/')) {
+    return (
+      <a className={styles.sourcePreview} href={url} target="_blank" rel="noreferrer" title="Open full size">
+        <img src={url} alt={file.name} className={styles.userBubbleImage} />
+      </a>
+    );
+  }
+  if (file) {
+    return (
+      <a className={`${styles.sourcePreview} ${styles.fileChip}`} href={url} target="_blank" rel="noreferrer">
+        📎 {file.name}
+      </a>
+    );
+  }
+  // Just submitted: the server has not described the file yet.
+  if (item.source_file_original_name) return <span className={styles.fileChip}>📎 {item.source_file_original_name}</span>;
+
+  // No file. A suggested turn was read from a transcript; an upload with no
+  // text and no file left is one that was rejected or failed.
+  if (item.trigger === 'suggested') {
+    return <p className={styles.sourceTranscript}>{item.source_text}</p>;
+  }
+  const lost = !item.source_text && (item.status === 'committed' || item.status === 'failed');
+  return lost ? <p className={styles.muted}>The uploaded file was not kept.</p> : null;
+};
 
 /** One past submission, rendered as a chat "turn": the pasted text and/or
  *  attached file, then the assistant's reply as a list of structured
  *  proposal cards (not free-text chat) once extraction finishes. */
-const IntakeTurn: React.FC<TurnProps> = ({ item: initialItem, pending, error, previewUrl }) => {
+const IntakeTurn: React.FC<TurnProps> = ({ item: initialItem, pending, error }) => {
   // A manual submission's extraction is actively polled by the parent
   // (handleSubmit), which owns pendingItemId/errorsByItem for it. A
   // 'suggested' item (#73 Phase 3) is created by a scan the parent doesn't
@@ -180,20 +206,13 @@ const IntakeTurn: React.FC<TurnProps> = ({ item: initialItem, pending, error, pr
             </a>
           )}
         </div>
-      ) : (
+      ) : item.source_text && (
         <div className={styles.userBubble}>
-          {item.source_text && <p className={styles.userBubbleText}>{item.source_text}</p>}
-          {item.source_file_original_name && (
-            <div className={styles.userBubbleFile}>
-              {previewUrl && item.source_file_mime_type?.startsWith('image/') ? (
-                <img src={previewUrl} alt={item.source_file_original_name} className={styles.userBubbleImage} />
-              ) : (
-                <span className={styles.fileChip}>📎 {item.source_file_original_name}</span>
-              )}
-            </div>
-          )}
+          <p className={styles.userBubbleText}>{item.source_text}</p>
         </div>
       )}
+
+      <SourcePreview item={item} />
 
       <div className={styles.assistantReply}>
         {isPending && <p className={styles.muted}>Reading the source and looking for citable facts…</p>}
@@ -284,22 +303,11 @@ const AiAssistantPanel: React.FC = () => {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [pendingItemId, setPendingItemId] = useState<string | null>(null);
   const [errorsByItem, setErrorsByItem] = useState<Record<string, string>>({});
-  const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanNotice, setScanNotice] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Object URLs are per-viewer browser memory, not server state -- revoke
-  // them when the panel closes so an attached photo doesn't leak for the
-  // rest of the tab's lifetime.
-  useEffect(() => {
-    return () => {
-      Object.values(previewUrls).forEach((url) => URL.revokeObjectURL(url));
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const loadItems = useCallback(async () => {
     const res = await fetch('/api/v1/intake');
@@ -356,11 +364,6 @@ const AiAssistantPanel: React.FC = () => {
         throw new Error(body.error ?? 'Submission failed');
       }
       const { intakeItemId } = await res.json() as { intakeItemId: string };
-
-      if (attachedFile) {
-        const url = URL.createObjectURL(attachedFile);
-        setPreviewUrls((prev) => ({ ...prev, [intakeItemId]: url }));
-      }
 
       setText('');
       setAttachedFile(null);
@@ -456,7 +459,6 @@ const AiAssistantPanel: React.FC = () => {
             item={item}
             pending={item.id === pendingItemId}
             error={errorsByItem[item.id] ?? null}
-            previewUrl={previewUrls[item.id] ?? null}
           />
         ))}
       </div>

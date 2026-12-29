@@ -123,8 +123,6 @@ describe('AiAssistantPanel', () => {
   });
 
   it('submits an attached file as multipart FormData, with no explicit Content-Type, and renders unconfirmed_image citations', async () => {
-    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:fake-preview'), revokeObjectURL: vi.fn() });
-
     const proposal = {
       id: 'prop-file-1',
       intake_item_id: 'item-file-1',
@@ -231,7 +229,8 @@ describe('AiAssistantPanel', () => {
 
     expect(await screen.findByText('🔍 Suggested')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /from this artifact/i })).toHaveAttribute('href', '/artifacts/artifact-1');
-    expect(await screen.findByText('John Smith was a sailor.')).toBeInTheDocument();
+    // Once as the transcript the facts were read from, once as the fact.
+    await waitFor(() => expect(screen.getAllByText('John Smith was a sailor.')).toHaveLength(2));
   });
 });
 
@@ -395,5 +394,36 @@ describe('inline editing (#112)', () => {
     show(card('person', { ...person, matches: [match] }));
     await openEditor();
     expect(screen.getByRole('button', { name: 'Save as new person' })).toBeInTheDocument();
+  });
+});
+
+describe('the source beside its cards (#112)', () => {
+  function show(item: Record<string, unknown>) {
+    fetchMock.mockImplementation((url: string) => (url === '/api/v1/intake'
+      ? jsonOk({ items: [{ id: 'item-1', source_text: '', status: 'committed', created_at: '2026-01-01', trigger: 'manual', source_preview: null, ...item }] })
+      : jsonOk({ proposals: [], conflicts: [] })));
+    render(<AiAssistantPanel />);
+  }
+
+  it('shows the image of a past turn, linked to full size', async () => {
+    show({ source_preview: { name: 'letter.jpg', mime_type: 'image/jpeg' } });
+    const image = await screen.findByRole('img', { name: 'letter.jpg' });
+    expect(image).toHaveAttribute('src', '/api/v1/intake/item-1/file');
+    expect(image.closest('a')).toHaveAttribute('href', '/api/v1/intake/item-1/file');
+  });
+
+  it('links to a PDF', async () => {
+    show({ source_preview: { name: 'will.pdf', mime_type: 'application/pdf' } });
+    expect(await screen.findByRole('link', { name: /will\.pdf/ })).toHaveAttribute('href', '/api/v1/intake/item-1/file');
+  });
+
+  it('shows the transcript of a suggested turn that has no file', async () => {
+    show({ trigger: 'suggested', source_text: 'Dear Mother, we arrived.' });
+    expect(await screen.findByText('Dear Mother, we arrived.')).toBeInTheDocument();
+  });
+
+  it('says so when an uploaded file was not kept', async () => {
+    show({});
+    expect(await screen.findByText('The uploaded file was not kept.')).toBeInTheDocument();
   });
 });

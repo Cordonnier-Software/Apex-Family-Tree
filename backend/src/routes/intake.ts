@@ -13,6 +13,7 @@ import { extractProposals } from '../services/intake/extraction.js';
 import { commitIntakeItem, IntakeCommitError } from '../services/intake/commitService.js';
 import { scanForSuggestions } from '../services/intake/suggest.js';
 import { applyEdit } from '../services/intake/decisions.js';
+import { dispositionFor, findSourceFile, withSourcePreview } from '../services/intake/sourceFile.js';
 import type { ProposalDecision, ProposalPayload } from '../types/intake.js';
 
 export const intakeRouter = Router();
@@ -34,7 +35,7 @@ function hashSubmission(text: string, filePath?: string): string {
 // GET /intake — recent submissions, for the AI Assistant panel's history.
 intakeRouter.get('/', requireRole('admin', 'editor'), requireFlag('ai_intake'), (_req, res) => {
   const items = new IntakeRepository().findAllItems();
-  res.json({ items });
+  res.json({ items: items.map(withSourcePreview) });
 });
 
 // POST /intake/scan-suggestions — #73 Phase 3. Admin-only: this scans
@@ -59,7 +60,23 @@ intakeRouter.get('/:id', requireRole('admin', 'editor'), requireFlag('ai_intake'
     return;
   }
   const job = item.ai_job_id ? new AiJobRepository().findById(item.ai_job_id) : undefined;
-  res.json({ item, error: job?.error_message ?? null });
+  res.json({ item: withSourcePreview(item), error: job?.error_message ?? null });
+});
+
+// GET /intake/:id/file — the document a submission was read from, for
+// checking its quotes by eye.
+intakeRouter.get('/:id/file', requireRole('admin', 'editor'), requireFlag('ai_intake'), (req, res) => {
+  const item = new IntakeRepository().findItemById(paramStr(req.params.id));
+  const file = item ? findSourceFile(item) : null;
+  if (!file) {
+    res.status(404).json({ error: 'No source file for this intake item' });
+    return;
+  }
+  const filename = file.name.replace(/[^\w. -]/g, '_');
+  res.setHeader('Content-Type', file.mime_type);
+  res.setHeader('Content-Disposition', `${dispositionFor(file.mime_type)}; filename="${filename}"`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.sendFile(file.path);
 });
 
 // GET /intake/:id/proposals — for the review cards.
