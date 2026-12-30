@@ -1235,11 +1235,12 @@ Admin or editor, with the `ai_intake` feature flag on. Base path `/api/v1/intake
 | `GET /:id` | Submission status |
 | `GET /:id/file` | The source file, pending or committed. Images and PDFs open in the browser; other types download |
 | `GET /:id/proposals` | Proposed facts and any conflicts |
+| `POST /:id/conflicts/:conflictId` | `{ "resolution": "accept_incoming" \| "keep_existing" }` answers which date to keep |
 | `POST /:id/proposals/:proposalId` | Decide one: `{ "decision": "accept" \| "edit" \| "reject", "editedPayload": {} }` |
 | `POST /:id/decisions` | `{ "mode": "accept_unmatched" }` accepts every undecided proposal except people who may already be in the tree. Returns `{ "accepted": n }` |
 | `GET /:id/messages` | The conversation about this submission, and whether a reply is `pending` |
 | `POST /:id/messages` | `{ "message": "..." }` (up to 2000 characters). The assistant turns it into decisions and edits on the staged facts; nothing is committed. `409` while a reply is pending |
-| `POST /:id/commit` | Write the accepted facts to the tree. Every proposal must be decided |
+| `POST /:id/commit` | Write the accepted facts to the tree. Every proposal must be decided and every date conflict answered |
 | `POST /scan-suggestions` | Admin only. Propose facts from transcribed artifacts |
 
 Decisions return `409` once the submission is no longer awaiting review. An edit may change
@@ -1248,8 +1249,11 @@ A later accept or reject keeps the saved edit.
 Edited dates must be a year, `YYYY-MM-DD`, `ABT`/`BEF`/`AFT`/`CAL`/`EST` followed by one of
 those, or `BET x AND y`.
 
-A commit saves at most one birth and one death per person and never overwrites a date or
-place already in the tree; differences are returned as conflicts.
+A commit saves at most one birth and one death per person. When a birth or death date differs
+from a matched person's, `GET /:id/proposals` lists it as a conflict with no `resolution`;
+it can be answered there or in the conversation. A date in the tree is replaced only by
+answering `accept_incoming`, and an answer is dropped if either date changes. A place already
+in the tree is never overwritten; differences are returned as conflicts after commit.
 
 ---
 

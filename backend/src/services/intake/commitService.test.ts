@@ -11,6 +11,7 @@ vi.mock('../../db/connection.js', () => ({ getDatabase: () => db }));
 vi.mock('../backup.js', () => ({ createPreImportBackup: vi.fn(() => true) }));
 
 const { commitIntakeItem, IntakeCommitError } = await import('./commitService.js');
+const { syncConflicts } = await import('./conflicts.js');
 const { IntakeRepository } = await import('../../repositories/IntakeRepository.js');
 
 function seedSchema(database: Database.Database) {
@@ -448,7 +449,7 @@ describe('commitIntakeItem', () => {
     expect(governs.subject_object_id).toBe(event.id);
   });
 
-  it('records a conflict rather than overwriting a differing birth date on an existing person match', () => {
+  it('keeps the tree birth date on a matched person when that is the answer', () => {
     db.prepare(`INSERT INTO archive_objects (id, object_type, title) VALUES ('p_existing', 'person', 'John Smith')`).run();
     db.prepare(`INSERT INTO persons (id) VALUES ('p_existing')`).run();
     db.prepare(`INSERT INTO events (id, person_id, event_type, event_date) VALUES ('ev1', 'p_existing', 'birth', '1919')`).run();
@@ -464,13 +465,16 @@ describe('commitIntakeItem', () => {
       citations: verifiedCitation('John Smith'), matches: [], existingPersonId: 'p_existing',
     });
 
+    expect(() => commitIntakeItem(item.id, 'user-1')).toThrow(/which date to keep/);
+    repo.resolveConflict(syncConflicts(item.id)[0].id, 'keep_existing');
+
     const result = commitIntakeItem(item.id, 'user-1');
 
-    expect(result).toMatchObject({ committed: 1, conflicts: 1 });
+    expect(result).toMatchObject({ committed: 1, conflicts: 0 });
     const birthEvent = db.prepare("SELECT event_date FROM events WHERE id = 'ev1'").get() as { event_date: string };
     expect(birthEvent.event_date).toBe('1919'); // unchanged
     const conflicts = repo.findConflictsByItem(item.id);
-    expect(conflicts[0]).toMatchObject({ field_name: 'birthDate', existing_value: '1919', incoming_value: '1920' });
+    expect(conflicts[0]).toMatchObject({ field_name: 'birthDate', existing_value: '1919', incoming_value: '1920', resolution: 'keep_existing' });
   });
 
   it('re-verifies citations on an edited payload and drops a fact whose edited quote is fabricated', () => {
@@ -678,17 +682,56 @@ describe('commitIntakeItem births and deaths (#112)', () => {
     expect(db.prepare("SELECT subject_object_id FROM claim_subjects WHERE role = 'governs'").get()).toEqual({ subject_object_id: 'ev1' });
   });
 
-  it('keeps the tree value and records a conflict when an event card disagrees with a matched person', () => {
+  it('keeps the tree value when that is the answer to a disagreeing event card', () => {
     seedExistingJohn('1919');
     const { repo, item } = stage([
       { payload: john(), decision: { edit: { existingPersonId: 'p_existing' } } },
       { payload: birth(), decision: 'accept' },
     ]);
 
+    repo.resolveConflict(syncConflicts(item.id)[0].id, 'keep_existing');
+
     commitIntakeItem(item.id, 'user-1');
 
     expect(births()).toEqual([{ event_type: 'birth', event_date: '1919', event_place: null }]);
     expect(repo.findConflictsByItem(item.id)).toMatchObject([{ field_name: 'birthDate', existing_value: '1919', incoming_value: '1920' }]);
+  });
+
+  it('replaces the tree date, and cites it, only when the source date was chosen', () => {
+    seedExistingJohn('1919');
+    db.prepare(`INSERT INTO archive_objects (id, object_type, title) VALUES ('ev1', 'event', 'Birth')`).run();
+    const { repo, item } = stage([
+      { payload: john(), decision: { edit: { existingPersonId: 'p_existing' } } },
+      { payload: birth(), decision: 'accept' },
+    ]);
+    repo.resolveConflict(syncConflicts(item.id)[0].id, 'accept_incoming');
+
+    expect(commitIntakeItem(item.id, 'user-1')).toMatchObject({ conflicts: 0 });
+
+    expect(births()).toMatchObject([{ event_date: '1920' }]);
+    expect(db.prepare("SELECT subject_object_id FROM claim_subjects WHERE role = 'governs'").get()).toEqual({ subject_object_id: 'ev1' });
+    expect(repo.findConflictsByItem(item.id)).toMatchObject([{ resolution: 'accept_incoming' }]);
+  });
+
+  it('asks again when the tree changes after an answer', () => {
+    seedExistingJohn('1919');
+    const { repo, item } = stage([{ payload: john({ birthDate: '1920' }), decision: { edit: { existingPersonId: 'p_existing' } } }]);
+    repo.resolveConflict(syncConflicts(item.id)[0].id, 'accept_incoming');
+    db.prepare("UPDATE events SET event_date = '1918' WHERE id = 'ev1'").run();
+
+    expect(() => commitIntakeItem(item.id, 'user-1')).toThrow(/which date to keep/);
+    expect(syncConflicts(item.id)).toMatchObject([{ existing_value: '1918', resolution: null }]);
+    expect(births()).toMatchObject([{ event_date: '1918' }]);
+  });
+
+  it('drops a difference once nothing states it any more', () => {
+    seedExistingJohn('1919');
+    const { repo, item } = stage([{ payload: john({ birthDate: '1920' }), decision: { edit: { existingPersonId: 'p_existing' } } }]);
+    expect(syncConflicts(item.id)).toHaveLength(1);
+
+    repo.recordDecision(repo.findProposalsByItem(item.id)[0].id, 'reject', null);
+
+    expect(syncConflicts(item.id)).toEqual([]);
   });
 
   it('prefers the event card when the two cards disagree and neither was edited', () => {

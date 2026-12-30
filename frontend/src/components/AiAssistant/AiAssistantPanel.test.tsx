@@ -483,3 +483,39 @@ describe('talking about a batch (#113)', () => {
     expect(screen.queryByRole('textbox', { name: 'Message about this batch' })).not.toBeInTheDocument();
   });
 });
+
+describe('a date that differs from the tree (#113)', () => {
+  it('asks on the card and holds commit until answered', async () => {
+    let resolution: string | null = null;
+    let posted: unknown;
+    const person = {
+      id: 'john', intake_item_id: 'item-1', proposal_type: 'person', confidence: null, decision: 'edit',
+      edited_payload: null, committed_object_id: null,
+      payload: { ref: 'person_1', givenName: 'John', surname: 'Smith', citations: [], matches: [] },
+    };
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as { resolution: string };
+        posted = { url, body };
+        resolution = body.resolution;
+        return jsonOk({});
+      }
+      if (url === '/api/v1/intake') {
+        return jsonOk({ items: [{ id: 'item-1', source_text: 'John Smith.', status: 'awaiting_review', created_at: '2026-01-01', trigger: 'manual' }] });
+      }
+      return jsonOk({
+        proposals: [person],
+        conflicts: [{ id: 'c1', proposal_id: 'john', record_type: 'person', field_name: 'birthDate', existing_value: '1901', incoming_value: '1902', resolution }],
+      });
+    });
+    render(<AiAssistantPanel />);
+    expect(await screen.findByRole('button', { name: 'Commit (1 date to choose)' })).toBeDisabled();
+    expect(screen.queryByText(/found at commit/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Use 1902' }));
+
+    expect(posted).toEqual({ url: '/api/v1/intake/item-1/conflicts/c1', body: { resolution: 'accept_incoming' } });
+    expect(await screen.findByRole('button', { name: 'Commit Accepted' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Use 1902' })).toHaveAttribute('aria-pressed', 'true');
+  });
+});

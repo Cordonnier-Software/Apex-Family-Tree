@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import type { IntakeProposal, PersonMatch } from './intakeReview';
+import { fieldLabel, type IntakeConflict, type IntakeProposal, type PersonMatch } from './intakeReview';
 import ProposalEditForm from './ProposalEditForm';
 import styles from './AiAssistantPanel.module.css';
 
@@ -7,6 +7,9 @@ interface ProposalCardProps {
   proposal: IntakeProposal;
   summary: string;
   disabled: boolean;
+  /** Dates on this card's person that differ from the tree. */
+  conflicts?: IntakeConflict[];
+  onResolve?: (conflictId: string, resolution: 'accept_incoming' | 'keep_existing') => void;
   /** Resolves to the server's reason when it refuses the decision. */
   onDecide: (decision: 'accept' | 'edit' | 'reject', editedPayload?: Record<string, unknown>) => Promise<string | null>;
 }
@@ -14,7 +17,7 @@ interface ProposalCardProps {
 /** One extracted fact, rendered as the assistant's "reply": the citation
  *  quote(s) backing it, any existing-person matches for a person proposal,
  *  and accept/edit/reject controls. */
-const ProposalCard: React.FC<ProposalCardProps> = ({ proposal, summary, disabled, onDecide }) => {
+const ProposalCard: React.FC<ProposalCardProps> = ({ proposal, summary, disabled, conflicts = [], onResolve, onDecide }) => {
   const payload = proposal.edited_payload ?? proposal.payload;
   const citations = (payload.citations ?? []) as { quote: string; citationStatus: string }[];
   const matches = (payload.matches ?? []) as PersonMatch[];
@@ -69,6 +72,30 @@ const ProposalCard: React.FC<ProposalCardProps> = ({ proposal, summary, disabled
           Create a new person instead
         </button>
       )}
+
+      {!disabled && conflicts.map((conflict) => (
+        <div key={conflict.id} className={styles.conflictBanner} role="group" aria-label={`Choose the ${fieldLabel(conflict.field_name)}`}>
+          The tree has {fieldLabel(conflict.field_name)} {conflict.existing_value}; this source says {conflict.incoming_value}.
+          <div className={styles.decisionRow}>
+            <button
+              type="button"
+              className={styles.matchChip}
+              aria-pressed={conflict.resolution === 'keep_existing'}
+              onClick={() => onResolve?.(conflict.id, 'keep_existing')}
+            >
+              Keep {conflict.existing_value}
+            </button>
+            <button
+              type="button"
+              className={styles.matchChip}
+              aria-pressed={conflict.resolution === 'accept_incoming'}
+              onClick={() => onResolve?.(conflict.id, 'accept_incoming')}
+            >
+              Use {conflict.incoming_value}
+            </button>
+          </div>
+        </div>
+      ))}
 
       <ul className={styles.citationList}>
         {citations.map((citation, i) => (

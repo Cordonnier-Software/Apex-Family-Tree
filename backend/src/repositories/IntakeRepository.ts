@@ -198,6 +198,21 @@ export class IntakeRepository extends BaseRepository {
     return this.db.prepare('SELECT * FROM intake_conflicts WHERE id = ?').get(id) as IntakeConflict;
   }
 
+  /** New values make it a new question, so any answer is dropped. */
+  updateConflictValues(id: string, existing: string, incoming: string): void {
+    this.db.prepare(
+      'UPDATE intake_conflicts SET existing_value = ?, incoming_value = ?, resolution = NULL, resolved_at = NULL WHERE id = ?',
+    ).run(existing, incoming, id);
+  }
+
+  resolveConflict(id: string, resolution: NonNullable<IntakeConflict['resolution']>): void {
+    this.db.prepare('UPDATE intake_conflicts SET resolution = ?, resolved_at = ? WHERE id = ?').run(resolution, this.now(), id);
+  }
+
+  deleteConflict(id: string): void {
+    this.db.prepare('DELETE FROM intake_conflicts WHERE id = ?').run(id);
+  }
+
   findConflictsByItem(intakeItemId: string): IntakeConflict[] {
     return this.db.prepare(
       'SELECT * FROM intake_conflicts WHERE intake_item_id = ? ORDER BY created_at ASC, id ASC',
