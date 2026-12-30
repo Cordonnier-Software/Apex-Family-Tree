@@ -165,6 +165,9 @@ const IntakeTurn: React.FC<TurnProps> = ({ item: initialItem, pending, error }) 
     return failure;
   };
 
+  const resolve = (conflictId: string, resolution: 'accept_incoming' | 'keep_existing') =>
+    save(() => post(`conflicts/${conflictId}`, { resolution }));
+
   const acceptUnmatched = () => save(() => post('decisions', { mode: 'accept_unmatched' }));
 
   const rejectAll = (targets: IntakeProposal[]) => save(async () => {
@@ -190,6 +193,7 @@ const IntakeTurn: React.FC<TurnProps> = ({ item: initialItem, pending, error }) 
   };
 
   const remaining = unresolvedCount(proposals);
+  const unanswered = committed ? 0 : conflicts.filter((conflict) => !conflict.resolution).length;
   const selfPending = item.status === 'pending' || item.status === 'extracting';
   const isPending = pending || (item.trigger === 'suggested' && selfPending);
   const effectiveError = error ?? selfError;
@@ -246,6 +250,8 @@ const IntakeTurn: React.FC<TurnProps> = ({ item: initialItem, pending, error }) 
                     proposal={proposal}
                     summary={proposalSummary(proposal, names)}
                     disabled={committed}
+                    conflicts={conflicts.filter((conflict) => conflict.proposal_id === proposal.id)}
+                    onResolve={(conflictId, resolution) => void resolve(conflictId, resolution)}
                     onDecide={(decision, editedPayload) => decide(proposal.id, decision, editedPayload)}
                   />
                   {dependents.length > 0 && (
@@ -261,9 +267,9 @@ const IntakeTurn: React.FC<TurnProps> = ({ item: initialItem, pending, error }) 
 
         {decisionError && <p className={styles.error}>{decisionError}</p>}
 
-        {conflicts.length > 0 && (
+        {committed && conflicts.length > 0 && (
           <div className={styles.conflictBanner}>
-            <strong>{conflicts.length} conflict{conflicts.length === 1 ? '' : 's'}</strong> found at commit.
+            <strong>{conflicts.length} conflict{conflicts.length === 1 ? '' : 's'}</strong> noted at commit.
             <ul>
               {conflicts.map((conflict) => (
                 <li key={conflict.id}>{describeConflict(conflict, proposals, names)}</li>
@@ -286,10 +292,11 @@ const IntakeTurn: React.FC<TurnProps> = ({ item: initialItem, pending, error }) 
             <button
               type="button"
               className={styles.commitButton}
-              disabled={committing || replying || remaining > 0}
+              disabled={committing || replying || remaining > 0 || unanswered > 0}
               onClick={() => void handleCommit()}
             >
-              {committing ? 'Committing…' : remaining > 0 ? `Commit (${remaining} undecided)` : 'Commit Accepted'}
+              {committing ? 'Committing…' : remaining > 0 ? `Commit (${remaining} undecided)`
+                : unanswered > 0 ? `Commit (${unanswered} date${unanswered === 1 ? '' : 's'} to choose)` : 'Commit Accepted'}
             </button>
           </div>
         )}

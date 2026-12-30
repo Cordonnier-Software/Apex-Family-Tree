@@ -14,6 +14,7 @@ import { commitIntakeItem, IntakeCommitError } from '../services/intake/commitSe
 import { scanForSuggestions } from '../services/intake/suggest.js';
 import { applyEdit } from '../services/intake/decisions.js';
 import { runReview } from '../services/intake/review.js';
+import { syncConflicts } from '../services/intake/conflicts.js';
 import { dispositionFor, findSourceFile, withSourcePreview } from '../services/intake/sourceFile.js';
 import type { ProposalDecision, ProposalPayload } from '../types/intake.js';
 
@@ -89,7 +90,7 @@ intakeRouter.get('/:id/proposals', requireRole('admin', 'editor'), requireFlag('
     res.status(404).json({ error: 'Intake item not found' });
     return;
   }
-  res.json({ proposals: repo.findProposalsByItem(id), conflicts: repo.findConflictsByItem(id) });
+  res.json({ proposals: repo.findProposalsByItem(id), conflicts: syncConflicts(id) });
 });
 
 // POST /intake — either a JSON { text } body, or multipart/form-data with a
@@ -242,6 +243,30 @@ intakeRouter.post('/:id/decisions', requireRole('admin', 'editor'), requireFlag(
     return;
   }
   res.json({ accepted: repo.acceptUnmatched(itemId) });
+});
+
+// POST /intake/:id/conflicts/:conflictId — body { resolution }. Records which
+// date the reviewer wants; commit is what writes it.
+intakeRouter.post('/:id/conflicts/:conflictId', requireRole('admin', 'editor'), requireFlag('ai_intake'), (req, res) => {
+  const repo = new IntakeRepository();
+  const itemId = paramStr(req.params.id);
+  const item = repo.findItemById(itemId);
+  if (item && item.status !== 'awaiting_review') {
+    res.status(409).json({ error: 'This intake item is no longer awaiting review' });
+    return;
+  }
+  const conflictId = paramStr(req.params.conflictId);
+  if (!item || !syncConflicts(itemId).some((conflict) => conflict.id === conflictId)) {
+    res.status(404).json({ error: 'Conflict not found' });
+    return;
+  }
+  const resolution = req.body?.resolution;
+  if (resolution !== 'accept_incoming' && resolution !== 'keep_existing') {
+    res.status(400).json({ error: "resolution must be 'accept_incoming' or 'keep_existing'" });
+    return;
+  }
+  repo.resolveConflict(conflictId, resolution);
+  res.json({ conflicts: repo.findConflictsByItem(itemId) });
 });
 
 const MAX_MESSAGE_LENGTH = 2000;

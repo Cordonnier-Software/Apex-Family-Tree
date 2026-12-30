@@ -562,3 +562,23 @@ describe('intake review chat (#113)', () => {
     expect((await request(buildApp('viewer')).get(url)).status).toBe(403);
   });
 });
+
+describe('intake conflict answers (#113)', () => {
+  function seedConflict() {
+    const repo = new IntakeRepository();
+    const item = repo.createItem({ created_by: 'user-1', source_text: 'q', source_hash: 'conflict' });
+    repo.setStatus(item.id, 'awaiting_review');
+    const [proposal] = repo.createProposals(item.id, [{ proposal_type: 'fact', confidence: null, payload: { type: 'fact', statement: 'x', subjectRef: 'p1', citations: [] } }]);
+    const conflict = repo.createConflict({ intake_item_id: item.id, proposal_id: proposal.id, record_type: 'person', field_name: 'birthDate', existing_value: '1901', incoming_value: '1902' });
+    return { repo, item, url: `/api/v1/intake/${item.id}/conflicts/${conflict.id}` };
+  }
+
+  it('404s for a difference that no longer holds, and 409s once committed', async () => {
+    const { repo, item, url } = seedConflict();
+    // Nothing on the cards states it, so it is dropped before being answered.
+    expect((await request(buildApp()).post(url).send({ resolution: 'keep_existing' })).status).toBe(404);
+    repo.setStatus(item.id, 'committed');
+    expect((await request(buildApp()).post(url).send({ resolution: 'keep_existing' })).status).toBe(409);
+    expect((await request(buildApp('viewer')).post(url).send({})).status).toBe(403);
+  });
+});

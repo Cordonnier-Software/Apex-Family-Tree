@@ -6,8 +6,9 @@ import { createLogger } from '../logger.js';
 import { recordBulk } from '../audit.js';
 import { hasVerifiedCitation, verifyCitations } from './citationVerification.js';
 import { isCorrection } from './decisions.js';
+import { syncConflicts } from './conflicts.js';
 import { datesAgree, isCoveredBy } from './dates.js';
-import { resolveVital, vitalType, type VitalStatement, type VitalType } from './vitals.js';
+import { eventStatement, personStatements, resolveVital, vitalType, type VitalStatement, type VitalType } from './vitals.js';
 import { IntakeRepository } from '../../repositories/IntakeRepository.js';
 import { PersonRepository } from '../../repositories/PersonRepository.js';
 import { EventRepository } from '../../repositories/EventRepository.js';
@@ -143,6 +144,11 @@ export function commitIntakeItem(intakeItemId: string, userId: string): CommitRe
     throw new IntakeCommitError('All proposals must be accepted, edited, or rejected before commit');
   }
 
+  const answers = syncConflicts(intakeItemId);
+  if (answers.some((answer) => !answer.resolution)) {
+    throw new IntakeCommitError('Choose which date to keep wherever the source and the tree differ before commit');
+  }
+
   if (!createPreImportBackup(logger)) {
     throw new IntakeCommitError('Could not create a pre-commit backup; commit aborted');
   }
@@ -260,19 +266,6 @@ export function commitIntakeItem(intakeItemId: string, userId: string): CommitRe
       }
     }
 
-    /** A person card's date, unless the reviewer rejected the matching card. */
-    const personDate = (payload: PersonProposalPayload, type: VitalType): string | null => {
-      const date = (type === 'birth' ? payload.birthDate : payload.deathDate) || null;
-      if (!date) return null;
-      const rejected = proposals.some((proposal) => {
-        if (proposal.decision !== 'reject' || proposal.payload.type !== 'event') return false;
-        const event = proposal.payload;
-        return event.personRef === payload.ref && vitalType(event.eventType) === type
-          && !!event.date && datesAgree(event.date, date);
-      });
-      return rejected ? null : date;
-    };
-
     const refToPersonId = new Map<string, string>();
     const vitals = new Map<string, { personId: string; type: VitalType; statements: VitalStatement[] }>();
     const addVital = (personId: string, type: VitalType, statement: VitalStatement) => {
@@ -294,7 +287,7 @@ export function commitIntakeItem(intakeItemId: string, userId: string): CommitRe
         }
         personId = payload.existingPersonId;
       } else {
-        const died = personDate(payload, 'death') !== null || events.some(
+        const died = personStatements(proposals, proposal, payload).some(([type]) => type === 'death') || events.some(
           (event) => event.payload.personRef === payload.ref && vitalType(event.payload.eventType) === 'death',
         );
         const person = personRepo.create({
@@ -306,16 +299,7 @@ export function commitIntakeItem(intakeItemId: string, userId: string): CommitRe
         personId = person.id;
       }
 
-      const original = proposal.payload as PersonProposalPayload;
-      for (const type of ['birth', 'death'] as const) {
-        const date = personDate(payload, type);
-        if (!date) continue;
-        const field = type === 'birth' ? 'birthDate' : 'deathDate';
-        addVital(personId, type, {
-          proposalId: proposal.id, source: 'person', date, place: null,
-          edited: (original[field] || null) !== date,
-        });
-      }
+      for (const [type, statement] of personStatements(proposals, proposal, payload)) addVital(personId, type, statement);
 
       refToPersonId.set(payload.ref, personId);
       intakeRepo.setCommittedObjectId(proposal.id, personId);
@@ -327,14 +311,11 @@ export function commitIntakeItem(intakeItemId: string, userId: string): CommitRe
       const type = vitalType(payload.eventType);
       const personId = refToPersonId.get(payload.personRef);
       if (!type || !personId) continue;
-      addVital(personId, type, {
-        proposalId: proposal.id, source: 'event', date: payload.date || null, place: payload.place || null,
-        edited: (payload.date || null) !== ((proposal.payload as EventProposalPayload).date || null),
-      });
+      addVital(personId, type, eventStatement(proposal, payload));
     }
 
-    // One birth and one death per person. A value already in the tree is
-    // never overwritten: a blank is filled, a difference is a conflict.
+    // One birth and one death per person. A blank in the tree is filled; a
+    // different date replaces the tree's only where the reviewer chose it.
     const vitalEvents = new Map<string, { eventId: string; date: string | null }>();
     const proposalById = new Map(proposals.map((proposal) => [proposal.id, proposal]));
     for (const [key, { personId, type, statements }] of vitals) {
@@ -352,17 +333,26 @@ export function commitIntakeItem(intakeItemId: string, userId: string): CommitRe
         continue;
       }
 
+      let saved = existing.event_date || resolved.date;
       if (resolved.date && !existing.event_date) {
         eventRepo.update(existing.id, { event_date: resolved.date });
       } else if (resolved.date && existing.event_date && !isCoveredBy(resolved.date, existing.event_date)) {
-        conflict(lead, dateField, resolved.date, existing.event_date);
+        // Only an answer about these exact two values counts.
+        const answer = answers.find((a) => a.field_name === dateField
+          && a.existing_value === existing.event_date && a.incoming_value === resolved.date);
+        if (answer?.resolution === 'accept_incoming') {
+          eventRepo.update(existing.id, { event_date: resolved.date });
+          saved = resolved.date;
+        } else if (!answer) {
+          conflict(lead, dateField, resolved.date, existing.event_date);
+        }
       }
       if (resolved.place && !existing.event_place) {
         eventRepo.update(existing.id, { event_place: resolved.place });
       } else if (resolved.place && existing.event_place && resolved.place !== existing.event_place) {
         conflict(lead, `${type}Place`, resolved.place, existing.event_place);
       }
-      vitalEvents.set(key, { eventId: existing.id, date: existing.event_date || resolved.date });
+      vitalEvents.set(key, { eventId: existing.id, date: saved });
     }
 
     const relationshipRelType = (proposal: IntakeProposal): string =>

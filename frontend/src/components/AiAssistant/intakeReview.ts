@@ -28,6 +28,7 @@ export interface IntakeConflict {
   field_name: string;
   existing_value: string | null;
   incoming_value: string | null;
+  resolution: 'accept_incoming' | 'keep_existing' | 'edit' | null;
 }
 
 export interface IntakeItem {
@@ -169,6 +170,10 @@ const FIELD_LABELS: Record<string, string> = {
   birthDate: 'birth date', deathDate: 'death date', birthPlace: 'birth place', deathPlace: 'death place',
 };
 
+export function fieldLabel(field: string): string {
+  return FIELD_LABELS[field] ?? field;
+}
+
 const NOT_SAVED: Record<string, string> = {
   citations: 'its quote was not found in the source',
   personARef: 'a person it refers to was not added',
@@ -189,5 +194,11 @@ export function describeConflict(conflict: IntakeConflict, proposals: IntakeProp
 
   const person = (proposal && names.get(subjectRef(proposal))) || subject;
   const field = FIELD_LABELS[conflict.field_name] ?? conflict.field_name;
+  if (conflict.resolution === 'accept_incoming') {
+    return `${person}, ${field}: “${conflict.existing_value}” was replaced with “${conflict.incoming_value}”, as chosen.`;
+  }
+  if (conflict.resolution === 'keep_existing') {
+    return `${person}, ${field}: kept “${conflict.existing_value}”, as chosen; this source says “${conflict.incoming_value}”.`;
+  }
   return `${person}, ${field}: “${conflict.incoming_value ?? '—'}” was not saved; it conflicts with “${conflict.existing_value ?? '—'}”.`;
 }
